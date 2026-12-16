@@ -1,0 +1,21 @@
+# Dependencies and builds
+node_modules/
+dist/
+target/
+*.tsbuildinfo
+
+# Local data and secrets
+.data/
+.env
+.env.*
+!.env.example
+
+# Tooling (local only)
+.claude/
+.gstack/
+.superpowers/
+spikes/**/node_modules/
+
+# OS
+.DS_Store
+Thumbs.db
