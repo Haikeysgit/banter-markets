@@ -1,0 +1,181 @@
+{
+ "ret_code": 0,
+ "ret_msg": "SUCCESS",
+ "result": {
+  "count": 1217,
+  "items": [
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 0,
+    "priceType": 0,
+    "price": "1514.47",
+    "lastQuantity": "97886.952",
+    "minAmount": "1000000.00",
+    "maxAmount": "137000000.00",
+    "payments": [
+     "823"
+    ],
+    "isOnline": true
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 0,
+    "priceType": 0,
+    "price": "1514.45",
+    "lastQuantity": "96982.1142",
+    "minAmount": "1000000.00",
+    "maxAmount": "137000000.00",
+    "payments": [
+     "530",
+     "500",
+     "470",
+     "823",
+     "520"
+    ],
+    "isOnline": true
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 0,
+    "priceType": 0,
+    "price": "1514.44",
+    "lastQuantity": "95005.2856",
+    "minAmount": "1000000.00",
+    "maxAmount": "137000000.00",
+    "payments": [
+     "823"
+    ],
+    "isOnline": false
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 0,
+    "priceType": 0,
+    "price": "1514.44",
+    "lastQuantity": "20274.6198",
+    "minAmount": "1000000.00",
+    "maxAmount": "30704695.20",
+    "payments": [
+     "530",
+     "470",
+     "518",
+     "823",
+     "520"
+    ],
+    "isOnline": true
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 0,
+    "priceType": 0,
+    "price": "1514.44",
+    "lastQuantity": "85666.408",
+    "minAmount": "1000000.00",
+    "maxAmount": "129736634.93",
+    "payments": [
+     "530",
+     "516",
+     "823",
+     "520",
+     "521"
+    ],
+    "isOnline": false
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 0,
+    "priceType": 0,
+    "price": "1514.44",
+    "lastQuantity": "98831.026",
+    "minAmount": "1000000.00",
+    "maxAmount": "137000000.00",
+    "payments": [
+     "530",
+     "500",
+     "823",
+     "520",
+     "521"
+    ],
+    "isOnline": true
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 0,
+    "priceType": 0,
+    "price": "1514.44",
+    "lastQuantity": "100000",
+    "minAmount": "1000000.00",
+    "maxAmount": "137000000.00",
+    "payments": [
+     "530",
+     "518",
+     "823",
+     "520",
+     "521"
+    ],
+    "isOnline": false
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 0,
+    "priceType": 0,
+    "price": "1514.44",
+    "lastQuantity": "95313.1822",
+    "minAmount": "1000000.00",
+    "maxAmount": "137000000.00",
+    "payments": [
+     "530",
+     "470",
+     "518",
+     "823",
+     "520"
+    ],
+    "isOnline": true
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 0,
+    "priceType": 1,
+    "price": "1514.42",
+    "lastQuantity": "100000",
+    "minAmount": "800000.00",
+    "maxAmount": "137000000.00",
+    "payments": [
+     "530",
+     "500",
+     "470",
+     "823",
+     "520"
+    ],
+    "isOnline": true
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 0,
+    "priceType": 0,
+    "price": "1513.07",
+    "lastQuantity": "1000",
+    "minAmount": "100000.00",
+    "maxAmount": "1513070.00",
+    "payments": [
+     "823"
+    ],
+    "isOnline": false
+   }
+  ]
+ },
+ "ext_code": "",
+ "ext_info": {},
+ "time_now": "1797508170.855909",
+ "_note": "Recorded 2026-12-17T11:49Z from POST api2.bybit.com/fiat/otc/item/online. Merchant identity fields (ids, nicknames, remarks) removed; price fields unchanged."
+}

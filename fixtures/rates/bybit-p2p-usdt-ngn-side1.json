@@ -1,0 +1,154 @@
+{
+ "ret_code": 0,
+ "ret_msg": "SUCCESS",
+ "result": {
+  "count": 259,
+  "items": [
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 1,
+    "priceType": 0,
+    "price": "1496.00",
+    "lastQuantity": "167.929",
+    "minAmount": "4500.00",
+    "maxAmount": "10000.00",
+    "payments": [
+     "823",
+     "520"
+    ],
+    "isOnline": true
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 1,
+    "priceType": 0,
+    "price": "1496.00",
+    "lastQuantity": "640.5078",
+    "minAmount": "4700.00",
+    "maxAmount": "5500.00",
+    "payments": [
+     "520"
+    ],
+    "isOnline": true
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 1,
+    "priceType": 0,
+    "price": "1498.00",
+    "lastQuantity": "60.3867",
+    "minAmount": "4500.00",
+    "maxAmount": "5000.00",
+    "payments": [
+     "823"
+    ],
+    "isOnline": true
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 1,
+    "priceType": 0,
+    "price": "1499.85",
+    "lastQuantity": "82.0048",
+    "minAmount": "4500.00",
+    "maxAmount": "5000.00",
+    "payments": [
+     "470"
+    ],
+    "isOnline": false
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 1,
+    "priceType": 0,
+    "price": "1499.90",
+    "lastQuantity": "543.3953",
+    "minAmount": "4500.00",
+    "maxAmount": "9999.00",
+    "payments": [
+     "823"
+    ],
+    "isOnline": false
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 1,
+    "priceType": 0,
+    "price": "1500.00",
+    "lastQuantity": "357.8669",
+    "minAmount": "4500.00",
+    "maxAmount": "9000.00",
+    "payments": [
+     "823"
+    ],
+    "isOnline": true
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 1,
+    "priceType": 0,
+    "price": "1502.99",
+    "lastQuantity": "415.9715",
+    "minAmount": "4500.00",
+    "maxAmount": "5000.00",
+    "payments": [
+     "823"
+    ],
+    "isOnline": false
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 1,
+    "priceType": 0,
+    "price": "1504.00",
+    "lastQuantity": "340.1596",
+    "minAmount": "4500.00",
+    "maxAmount": "30000.00",
+    "payments": [
+     "520"
+    ],
+    "isOnline": true
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 1,
+    "priceType": 0,
+    "price": "1504.00",
+    "lastQuantity": "6.9154",
+    "minAmount": "5000.00",
+    "maxAmount": "5200.00",
+    "payments": [
+     "470"
+    ],
+    "isOnline": false
+   },
+   {
+    "tokenId": "USDT",
+    "currencyId": "NGN",
+    "side": 1,
+    "priceType": 0,
+    "price": "1504.00",
+    "lastQuantity": "233.4056",
+    "minAmount": "4500.00",
+    "maxAmount": "5000.00",
+    "payments": [
+     "520"
+    ],
+    "isOnline": false
+   }
+  ]
+ },
+ "ext_code": "",
+ "ext_info": {},
+ "time_now": "1797508154.112421",
+ "_note": "Recorded 2026-12-17T11:49Z from POST api2.bybit.com/fiat/otc/item/online. Merchant identity fields (ids, nicknames, remarks) removed; price fields unchanged."
+}

@@ -1,0 +1,468 @@
+{
+ "code": 0,
+ "data": {
+  "buy": [],
+  "sell": [
+   {
+    "side": "sell",
+    "price": "1508.50",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "99.09",
+    "quoteMinAmountPerOrder": "1300.00",
+    "quoteMaxAmountPerOrder": "10000.00",
+    "paymentMethods": [
+     "Palmpay Limited"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1509.55",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "50.72",
+    "quoteMinAmountPerOrder": "1300.00",
+    "quoteMaxAmountPerOrder": "25000.00",
+    "paymentMethods": [
+     "bank"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1509.90",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "30.59",
+    "quoteMinAmountPerOrder": "1300.00",
+    "quoteMaxAmountPerOrder": "46187.84",
+    "paymentMethods": [
+     "OPay"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1510.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "307.46",
+    "quoteMinAmountPerOrder": "1300.00",
+    "quoteMaxAmountPerOrder": "30000.00",
+    "paymentMethods": [
+     "bank"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1510.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "213.20",
+    "quoteMinAmountPerOrder": "5000.00",
+    "quoteMaxAmountPerOrder": "321932.00",
+    "paymentMethods": [
+     "bank"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1510.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "553.41",
+    "quoteMinAmountPerOrder": "1300.00",
+    "quoteMaxAmountPerOrder": "50000.00",
+    "paymentMethods": [
+     "Palmpay Limited"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1510.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "42.47",
+    "quoteMinAmountPerOrder": "1300.00",
+    "quoteMaxAmountPerOrder": "64129.70",
+    "paymentMethods": [
+     "Kuda Bank",
+     "Nombank"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1510.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "37.82",
+    "quoteMinAmountPerOrder": "1300.00",
+    "quoteMaxAmountPerOrder": "10000.00",
+    "paymentMethods": [
+     "bank"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1511.89",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "78.09",
+    "quoteMinAmountPerOrder": "1300.00",
+    "quoteMaxAmountPerOrder": "118063.49",
+    "paymentMethods": [
+     "OPay"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1511.90",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "62.61",
+    "quoteMinAmountPerOrder": "3000.00",
+    "quoteMaxAmountPerOrder": "94660.05",
+    "paymentMethods": [
+     "bank",
+     "OPay"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1511.97",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "49.67",
+    "quoteMinAmountPerOrder": "1300.00",
+    "quoteMaxAmountPerOrder": "75099.54",
+    "paymentMethods": [
+     "bank",
+     "OPay"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1511.98",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "3305.31",
+    "quoteMinAmountPerOrder": "1300.00",
+    "quoteMaxAmountPerOrder": "4997562.61",
+    "paymentMethods": [
+     "bank"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1512.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "2274.94",
+    "quoteMinAmountPerOrder": "500000.00",
+    "quoteMaxAmountPerOrder": "3439709.28",
+    "paymentMethods": [
+     "bank",
+     "OPay",
+     "Providus Bank Limited",
+     "Moniepoint MFB",
+     "Palmpay Limited",
+     "Nombank",
+     "Zenith Bank",
+     "Ecobank (RapidTransfer)",
+     "Heritage Bank",
+     "Keystone Bank",
+     "Stanbic IBTC Bank",
+     "Unity Bank",
+     "Wema Bank",
+     "Access Bank",
+     "Fidelity Bank",
+     "First City Monument Bank",
+     "First Bank of Nigeria",
+     "Union Bank of Nigeria",
+     "GTCO",
+     "Standard Chartered"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1512.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "224.77",
+    "quoteMinAmountPerOrder": "5000.00",
+    "quoteMaxAmountPerOrder": "339852.24",
+    "paymentMethods": [
+     "bank"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1513.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "713.10",
+    "quoteMinAmountPerOrder": "1300.00",
+    "quoteMaxAmountPerOrder": "1078920.30",
+    "paymentMethods": [
+     "Nombank"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1513.78",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "49.70",
+    "quoteMinAmountPerOrder": "5000.00",
+    "quoteMaxAmountPerOrder": "75234.86",
+    "paymentMethods": [
+     "bank",
+     "Nombank"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1514.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "26.25",
+    "quoteMinAmountPerOrder": "5000.00",
+    "quoteMaxAmountPerOrder": "39742.50",
+    "paymentMethods": [
+     "bank"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1514.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "23.13",
+    "quoteMinAmountPerOrder": "1300.00",
+    "quoteMaxAmountPerOrder": "35018.82",
+    "paymentMethods": [
+     "OPay"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1514.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "214.14",
+    "quoteMinAmountPerOrder": "2000.00",
+    "quoteMaxAmountPerOrder": "324207.96",
+    "paymentMethods": [
+     "bank",
+     "Kuda Bank",
+     "GTCO"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1514.90",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "249.15",
+    "quoteMinAmountPerOrder": "10000.00",
+    "quoteMaxAmountPerOrder": "377437.33",
+    "paymentMethods": [
+     "bank"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1515.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "105.62",
+    "quoteMinAmountPerOrder": "1300.00",
+    "quoteMaxAmountPerOrder": "160014.30",
+    "paymentMethods": [
+     "bank"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1515.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "300.00",
+    "quoteMinAmountPerOrder": "50000.00",
+    "quoteMaxAmountPerOrder": "454500.00",
+    "paymentMethods": [
+     "Palmpay Limited",
+     "Access Bank",
+     "GTCO"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1515.80",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "2529.31",
+    "quoteMinAmountPerOrder": "40000.00",
+    "quoteMaxAmountPerOrder": "3833928.09",
+    "paymentMethods": [
+     "bank"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1515.90",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "146.11",
+    "quoteMinAmountPerOrder": "1300.00",
+    "quoteMaxAmountPerOrder": "221488.14",
+    "paymentMethods": [
+     "Palmpay Limited"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1515.94",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "91.89",
+    "quoteMinAmountPerOrder": "10000.00",
+    "quoteMaxAmountPerOrder": "139299.72",
+    "paymentMethods": [
+     "bank",
+     "OPay",
+     "Palmpay Limited"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1516.50",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "1202.13",
+    "quoteMinAmountPerOrder": "1500000.00",
+    "quoteMaxAmountPerOrder": "1823033.82",
+    "paymentMethods": [
+     "bank",
+     "Moniepoint MFB"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1518.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "628.23",
+    "quoteMinAmountPerOrder": "50000.00",
+    "quoteMaxAmountPerOrder": "953659.76",
+    "paymentMethods": [
+     "Palmpay Limited",
+     "Access Bank",
+     "GTCO"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1518.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "2005.55",
+    "quoteMinAmountPerOrder": "10000.00",
+    "quoteMaxAmountPerOrder": "1366200.00",
+    "paymentMethods": [
+     "bank",
+     "Moniepoint MFB"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1518.40",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "11.54",
+    "quoteMinAmountPerOrder": "2000.00",
+    "quoteMaxAmountPerOrder": "17524.60",
+    "paymentMethods": [
+     "Nombank"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1519.99",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "91.89",
+    "quoteMinAmountPerOrder": "10000.00",
+    "quoteMaxAmountPerOrder": "139671.88",
+    "paymentMethods": [
+     "bank",
+     "OPay",
+     "Palmpay Limited"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1520.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "1966.55",
+    "quoteMinAmountPerOrder": "100000.00",
+    "quoteMaxAmountPerOrder": "2989156.00",
+    "paymentMethods": [
+     "bank",
+     "Moniepoint MFB"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1526.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "100.96",
+    "quoteMinAmountPerOrder": "100000.00",
+    "quoteMaxAmountPerOrder": "154064.96",
+    "paymentMethods": [
+     "bank",
+     "Moniepoint MFB",
+     "Nombank"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1527.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "11.05",
+    "quoteMinAmountPerOrder": "10000.00",
+    "quoteMaxAmountPerOrder": "16873.35",
+    "paymentMethods": [
+     "bank",
+     "OPay",
+     "Palmpay Limited"
+    ]
+   },
+   {
+    "side": "sell",
+    "price": "1529.00",
+    "quoteCurrency": "ngn",
+    "baseCurrency": "usdt",
+    "availableAmount": "3001.06",
+    "quoteMinAmountPerOrder": "1300.00",
+    "quoteMaxAmountPerOrder": "4588620.74",
+    "paymentMethods": [
+     "bank"
+    ]
+   }
+  ],
+  "taggedAdsInfo": {
+   "details": null,
+   "subtitle": "Start easy with ads that have higher completion rates.",
+   "title": "Easy Trade"
+  },
+  "taggedTag": "8"
+ },
+ "detailMsg": "",
+ "error_code": "0",
+ "error_message": "",
+ "msg": "",
+ "requestId": "3130775081554050008",
+ "_note": "Recorded 2026-12-17T11:49Z from www.okx.com/v3/c2c/tradingOrders/books. Merchant identity fields removed; price fields unchanged."
+}
