@@ -14,8 +14,9 @@ target/
 .claude/
 .gstack/
 .superpowers/
-spikes/**/node_modules/
+/spikes/**/node_modules/
 
 # OS
 .DS_Store
 Thumbs.db
+/spikes/
