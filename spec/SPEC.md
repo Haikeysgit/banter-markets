@@ -103,7 +103,7 @@ Per market the contract tracks reserves `y` (YES shares) and `n` (NO shares). US
 - Solvency invariant: contract USDC held for a market >= max(total YES shares outstanding, total NO shares outstanding, total USDC paid in for refunds). Must hold after every operation (fuzzed).
 - Slippage: the app sends `min_shares = quoted * 0.95`. Smaller moves are accepted silently. A larger move fails the call and the app shows one prompt: "Odds moved. Now $X. Still bet?" (D8 as agreed: no hard rejection for small moves.)
 - Opening odds `p0`: agent estimate from the subject's recent stats, clamped 10%..90%, default 50% when no data. House loss per market is capped at `L`.
-- Default `L` = 100 test USD for circle markets, 500 for Matchday. Confirmed in eng review (D15).
+- Default `L` = 1,000 test USD for circle markets, 5,000 for Matchday (raised 2026-12-18 with the $500 bet cap so one max bet moves an even circle market by about 20 points (50% to 69%), not to the edge; test USD costs nothing).
 
 ### Contract interface (`contracts/markets`, Soroban SDK 30.0.0)
 
@@ -133,9 +133,14 @@ Void pays each user their `paid_in`. Persistent storage TTL is extended on every
 ### Accounts, fees, limits
 
 - Each user gets an OpenZeppelin smart account (C address) created by Smart Account Kit with a passkey signer.
-- Spending-limit policy on the account: $50 per bet, $200 per day in test USD. Users can lower, not raise. The contract also enforces `max_bet` as a second guard.
+- Limits (owner, 2026-12-18): $500 per bet, $1,000 per day in test USD. The contract enforces `max_bet` ($500); the server enforces the daily total (bets plus withdrawals). Users can lower their own limits, never raise them. The account spending-limit policy is optional: S1 showed a signer in the Default rule can bypass it, so it is not the guard.
 - Bets: server simulates `markets.buy`, returns the auth entry, the passkey signs it in the browser, the server wraps it in a transaction paid by the sponsor account and submits. The bet is shown as placed only after ledger inclusion.
-- Faucet: new accounts get 100 test USD once. Demo accounts get 100 on each demo start.
+- Faucet: new accounts get 1,000 test USD on sign-up, and can add 1,000 more once a day from "Add money". Demo accounts get 1,000 on each demo start.
+- Wallet actions (owner, 2026-12-17), on the balance card:
+  - **Add money:** the daily faucet, or deposit from any Stellar wallet.
+  - **Withdraw:** a passkey-signed test USD transfer from the smart account to any `G…` or `C…` address. The sponsor pays the fee, so the token's `transfer` joins the sponsor allowlist. Withdrawals count against the $1,000 daily limit.
+  - **Receive:** shows the account's `C…` address with a copy button.
+  - "Bank transfer in naira" is shown disabled and labeled "Later": a real launch needs a licensed payment partner.
 - Demo wallet fallback: if the browser has no passkey support, an in-browser Ed25519 demo signer is used, labeled "demo wallet".
 
 ### Agent
@@ -194,7 +199,7 @@ Street (parallel) USD/NGN rate from a free source, refreshed every 30 min, shown
 
 ### Judge demo kit
 
-- "Try the demo" on the landing page: demo account, 100 test USD, joins a seeded demo circle.
+- "Try the demo" on the landing page: demo account, 1,000 test USD, joins a seeded demo circle.
 - Demo circle: 5 sample friends labeled DEMO, chat history, 3 open markets.
 - Message chips ("Osimhen will score today", "@agent Arsenal to beat Chelsea") send a message and the agent builds the market live.
 - Sample friends place bets every 20-40 s while a judge is on the page, so odds move.
@@ -210,7 +215,7 @@ Street (parallel) USD/NGN rate from a free source, refreshed every 30 min, shown
 4. A bet's displayed locked payout equals the `shares` value in its `bet_placed` event for 100% of bets in the integration suite.
 5. The solvency invariant holds across 10,000 fuzzed operation sequences (create, buy both sides, resolve each outcome, void, payout).
 6. A market closes at `close_ts`: `buy` after `close_ts` fails on-chain (integration test).
-7. A buy above the per-bet cap fails on-chain both by the account policy and by `max_bet` (two tests).
+7. A buy above the per-bet cap ($500) fails on-chain by `max_bet`, and a bet that would take a user past $1,000 that day is refused by the server.
 8. `payout` called twice pays each user once (test).
 9. Void returns each user's exact `paid_in` (test).
 10. In the fixture suite of at least 20 recorded matches, dual-source markets resolve only when both providers agree (at least 3 disagreement cases end in retry, 1 ends in void after 72 h, simulated clock), and single-source markets resolve from their one provider no earlier than full time + 2 h (at least 1 case).
