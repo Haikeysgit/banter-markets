@@ -21,3 +21,4 @@ target/
 Thumbs.db
 /spikes/
 .impeccable/hook.cache.json
+/contracts/*/test_snapshots/

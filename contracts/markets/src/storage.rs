@@ -14,6 +14,21 @@ pub enum DataKey {
     Cfg,
     Market(BytesN<32>),
     Pos(BytesN<32>, Address),
+    Paid(BytesN<32>, Address),
+}
+
+pub fn is_paid(env: &Env, id: &BytesN<32>, who: &Address) -> bool {
+    env.storage()
+        .persistent()
+        .has(&DataKey::Paid(id.clone(), who.clone()))
+}
+
+pub fn set_paid(env: &Env, id: &BytesN<32>, who: &Address) {
+    let key = DataKey::Paid(id.clone(), who.clone());
+    env.storage().persistent().set(&key, &true);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, BUMP_WHEN_BELOW, BUMP_TO);
 }
 
 pub fn config(env: &Env) -> Result<Config, Error> {

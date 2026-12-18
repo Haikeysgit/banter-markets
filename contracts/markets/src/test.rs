@@ -214,3 +214,216 @@ fn config_is_stored_by_constructor() {
     let c = s.client.config();
     assert_eq!((c.house, c.usdc, c.max_bet), (s.house, s.usdc, MAX_BET));
 }
+
+// ---------- Task 4: betting, resolution, void, payout ----------
+
+use crate::Outcome;
+use soroban_sdk::vec;
+
+const DAY_SECS: u64 = 86_400;
+
+/// A funded market opening at 50%, closing in an hour, plus two funded bettors.
+fn with_market(s: &Setup) -> (BytesN<32>, Address, Address) {
+    let id = mid(&s.env, 1);
+    s.client.create_market(&id, &(NOW + 3600), &L, &5000, &meta(&s.env));
+    let a = Address::generate(&s.env);
+    let b = Address::generate(&s.env);
+    let sac = token::StellarAssetClient::new(&s.env, &s.usdc);
+    sac.mint(&a, &(20 * L));
+    sac.mint(&b, &(20 * L));
+    (id, a, b)
+}
+
+fn bal(s: &Setup, who: &Address) -> i128 {
+    token::Client::new(&s.env, &s.usdc).balance(who)
+}
+
+fn ev(env: &Env) -> BytesN<32> {
+    BytesN::from_array(env, &[9; 32])
+}
+
+#[test]
+fn buy_after_close_fails() {
+    let s = setup();
+    let (id, a, _) = with_market(&s);
+    s.env.ledger().set_timestamp(NOW + 3600);
+    let res = s.client.try_buy(&a, &id, &Side::Yes, &L, &0);
+    assert_eq!(res, Err(Ok(Error::Closed)));
+}
+
+#[test]
+fn buy_over_max_bet_fails() {
+    let s = setup();
+    let (id, a, _) = with_market(&s);
+    let res = s.client.try_buy(&a, &id, &Side::Yes, &(MAX_BET + 1), &0);
+    assert_eq!(res, Err(Ok(Error::OverMaxBet)));
+    // Exactly the cap is allowed.
+    s.client.buy(&a, &id, &Side::Yes, &MAX_BET, &0);
+}
+
+#[test]
+fn buy_rejects_non_positive_amount() {
+    let s = setup();
+    let (id, a, _) = with_market(&s);
+    assert_eq!(s.client.try_buy(&a, &id, &Side::Yes, &0, &0), Err(Ok(Error::BadParams)));
+    assert_eq!(s.client.try_buy(&a, &id, &Side::Yes, &-5, &0), Err(Ok(Error::BadParams)));
+}
+
+#[test]
+fn buy_below_min_shares_fails_with_slippage() {
+    let s = setup();
+    let (id, a, b) = with_market(&s);
+    let quoted = s.client.quote(&id, &Side::Yes, &L);
+    // Someone else moves the price first.
+    s.client.buy(&b, &id, &Side::Yes, &(4 * L), &0);
+    let min = quoted * 95 / 100;
+    let res = s.client.try_buy(&a, &id, &Side::Yes, &L, &min);
+    assert_eq!(res, Err(Ok(Error::Slippage)));
+    // Nothing was charged.
+    assert_eq!(bal(&s, &a), 20 * L);
+}
+
+#[test]
+fn buy_requires_buyer_auth() {
+    let s = setup();
+    let (id, a, _) = with_market(&s);
+    s.env.set_auths(&[]);
+    assert!(s.client.try_buy(&a, &id, &Side::Yes, &L, &0).is_err());
+}
+
+#[test]
+fn buy_records_position_and_paid_in() {
+    let s = setup();
+    let (id, a, _) = with_market(&s);
+    let q = s.client.quote(&id, &Side::No, &L);
+    let shares = s.client.buy(&a, &id, &Side::No, &L, &q);
+    assert_eq!(shares, q, "the locked payout equals the quote when nothing moved");
+    assert_eq!(s.client.position(&id, &a), (0, q, L));
+    let shares2 = s.client.buy(&a, &id, &Side::Yes, &L, &0);
+    assert_eq!(s.client.position(&id, &a), (shares2, q, 2 * L));
+    assert_eq!(bal(&s, &a), 18 * L);
+    assert_eq!(bal(&s, &s.client.address), 3 * L);
+}
+
+#[test]
+fn resolve_requires_resolver() {
+    let s = setup();
+    let (id, _, _) = with_market(&s);
+    s.env.ledger().set_timestamp(NOW + 3600);
+    s.env.set_auths(&[]);
+    assert!(s.client.try_resolve(&id, &Outcome::Yes, &ev(&s.env)).is_err());
+}
+
+#[test]
+fn resolve_before_close_fails() {
+    let s = setup();
+    let (id, _, _) = with_market(&s);
+    let res = s.client.try_resolve(&id, &Outcome::Yes, &ev(&s.env));
+    assert_eq!(res, Err(Ok(Error::TooEarly)));
+}
+
+#[test]
+fn resolve_twice_fails() {
+    let s = setup();
+    let (id, _, _) = with_market(&s);
+    s.env.ledger().set_timestamp(NOW + 3600);
+    s.client.resolve(&id, &Outcome::Yes, &ev(&s.env));
+    let res = s.client.try_resolve(&id, &Outcome::No, &ev(&s.env));
+    assert_eq!(res, Err(Ok(Error::AlreadyResolved)));
+    assert_eq!(s.client.market(&id).status, Status::Resolved(Outcome::Yes));
+}
+
+#[test]
+fn payout_before_resolution_fails() {
+    let s = setup();
+    let (id, a, _) = with_market(&s);
+    let res = s.client.try_payout(&id, &vec![&s.env, a]);
+    assert_eq!(res, Err(Ok(Error::NotResolved)));
+}
+
+#[test]
+fn payout_pays_winning_shares_once() {
+    let s = setup();
+    let (id, a, b) = with_market(&s);
+    let ya = s.client.buy(&a, &id, &Side::Yes, &L, &0);
+    s.client.buy(&b, &id, &Side::No, &L, &0);
+    s.env.ledger().set_timestamp(NOW + 3600);
+    s.client.resolve(&id, &Outcome::Yes, &ev(&s.env));
+    let (a0, b0) = (bal(&s, &a), bal(&s, &b));
+    s.client.payout(&id, &vec![&s.env, a.clone(), b.clone()]);
+    assert_eq!(bal(&s, &a), a0 + ya, "winner gets 1 unit per YES share");
+    assert_eq!(bal(&s, &b), b0, "loser gets nothing");
+    // Second call pays nothing and changes nothing.
+    let c0 = bal(&s, &s.client.address);
+    s.client.payout(&id, &vec![&s.env, a.clone(), b.clone()]);
+    assert_eq!((bal(&s, &a), bal(&s, &b), bal(&s, &s.client.address)), (a0 + ya, b0, c0));
+}
+
+#[test]
+fn void_refunds_paid_in_exactly() {
+    let s = setup();
+    let (id, a, b) = with_market(&s);
+    s.client.buy(&a, &id, &Side::Yes, &L, &0);
+    s.client.buy(&a, &id, &Side::No, &(L / 3), &0);
+    s.client.buy(&b, &id, &Side::No, &(2 * L), &0);
+    s.env.ledger().set_timestamp(NOW + 3600);
+    s.client.resolve(&id, &Outcome::Void, &ev(&s.env));
+    let house0 = bal(&s, &s.house);
+    s.client.payout(&id, &vec![&s.env, a.clone(), b.clone(), s.house.clone()]);
+    assert_eq!(bal(&s, &a), 20 * L);
+    assert_eq!(bal(&s, &b), 20 * L);
+    assert_eq!(bal(&s, &s.house), house0 + L, "house gets its funding back");
+    assert_eq!(bal(&s, &s.client.address), 0);
+}
+
+#[test]
+fn void_expired_before_72h_fails() {
+    let s = setup();
+    let (id, _, _) = with_market(&s);
+    s.env.ledger().set_timestamp(NOW + 3600 + 3 * DAY_SECS - 1);
+    assert_eq!(s.client.try_void_expired(&id), Err(Ok(Error::NotExpired)));
+}
+
+#[test]
+fn void_expired_after_72h_voids() {
+    let s = setup();
+    let (id, a, _) = with_market(&s);
+    s.client.buy(&a, &id, &Side::Yes, &L, &0);
+    s.env.ledger().set_timestamp(NOW + 3600 + 3 * DAY_SECS);
+    s.env.set_auths(&[]); // anyone can call it: no auth needed
+    s.client.void_expired(&id);
+    assert_eq!(s.client.market(&id).status, Status::Resolved(Outcome::Void));
+    s.client.payout(&id, &vec![&s.env, a.clone()]);
+    assert_eq!(bal(&s, &a), 20 * L);
+}
+
+#[test]
+fn void_expired_after_resolution_fails() {
+    let s = setup();
+    let (id, _, _) = with_market(&s);
+    s.env.ledger().set_timestamp(NOW + 3600);
+    s.client.resolve(&id, &Outcome::No, &ev(&s.env));
+    s.env.ledger().set_timestamp(NOW + 3600 + 3 * DAY_SECS);
+    assert_eq!(s.client.try_void_expired(&id), Err(Ok(Error::AlreadyResolved)));
+}
+
+#[test]
+fn house_receives_pool_reserve_and_leftover_on_payout() {
+    let s = setup();
+    let id = mid(&s.env, 2);
+    // Opening at 30%: the house keeps leftover NO shares outside the pool.
+    s.client.create_market(&id, &(NOW + 3600), &L, &3000, &meta(&s.env));
+    let a = Address::generate(&s.env);
+    token::StellarAssetClient::new(&s.env, &s.usdc).mint(&a, &(5 * L));
+    let ya = s.client.buy(&a, &id, &Side::Yes, &L, &0);
+    let m = s.client.market(&id);
+    let (_, house_no, _) = s.client.position(&id, &s.house);
+    s.env.ledger().set_timestamp(NOW + 3600);
+    s.client.resolve(&id, &Outcome::No, &ev(&s.env));
+    let h0 = bal(&s, &s.house);
+    s.client.payout(&id, &vec![&s.env, s.house.clone(), a.clone()]);
+    assert_eq!(bal(&s, &s.house), h0 + m.n + house_no, "pool NO reserve plus leftover NO");
+    assert_eq!(bal(&s, &s.client.address), 0, "everything paid, nothing stranded");
+    assert!(ya > 0);
+}
+

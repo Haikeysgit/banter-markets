@@ -13,7 +13,7 @@ mod test;
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, panic_with_error, token, Address,
-    BytesN, Env,
+    BytesN, Env, Vec,
 };
 
 #[contracttype]
@@ -80,7 +80,17 @@ pub enum Error {
     NotOpen = 5,
     CloseNotEarlier = 6,
     MathOverflow = 7,
+    Closed = 8,
+    OverMaxBet = 9,
+    Slippage = 10,
+    TooEarly = 11,
+    AlreadyResolved = 12,
+    NotExpired = 13,
+    NotResolved = 14,
 }
+
+/// After this long past close with no result, anyone can void the market and refund everyone.
+pub const VOID_AFTER_SECS: u64 = 259_200; // 72 h
 
 #[contract]
 pub struct Markets;
@@ -215,5 +225,161 @@ impl Markets {
         m.close_ts = close_ts;
         storage::set_market(&env, &market_id, &m);
         Ok(())
+    }
+
+    /// Place a bet. Fails with Slippage, charging nothing, if it would pay less than `min_shares`.
+    /// Returns the shares bought: the payout if `side` wins, locked at this moment.
+    pub fn buy(
+        env: Env,
+        buyer: Address,
+        market_id: BytesN<32>,
+        side: Side,
+        amount: i128,
+        min_shares: i128,
+    ) -> Result<i128, Error> {
+        buyer.require_auth();
+        let cfg = storage::config(&env)?;
+        let mut m = storage::market(&env, &market_id)?;
+        if m.status != Status::Open || env.ledger().timestamp() >= m.close_ts {
+            return Err(Error::Closed);
+        }
+        if amount <= 0 || min_shares < 0 {
+            return Err(Error::BadParams);
+        }
+        if amount > cfg.max_bet {
+            return Err(Error::OverMaxBet);
+        }
+        let (shares, y2, n2) =
+            fpmm::buy_out(m.y, m.n, side, amount).ok_or(Error::MathOverflow)?;
+        if shares < min_shares {
+            return Err(Error::Slippage);
+        }
+
+        token::Client::new(&env, &cfg.usdc).transfer(
+            &buyer,
+            &env.current_contract_address(),
+            &amount,
+        );
+
+        m.y = y2;
+        m.n = n2;
+        storage::set_market(&env, &market_id, &m);
+        let mut pos = storage::position(&env, &market_id, &buyer);
+        match side {
+            Side::Yes => pos.yes = pos.yes.checked_add(shares).ok_or(Error::MathOverflow)?,
+            Side::No => pos.no = pos.no.checked_add(shares).ok_or(Error::MathOverflow)?,
+        }
+        pos.paid_in = pos.paid_in.checked_add(amount).ok_or(Error::MathOverflow)?;
+        storage::set_position(&env, &market_id, &buyer, &pos);
+
+        events::BetPlaced {
+            market_id,
+            user: buyer,
+            side,
+            amount,
+            shares,
+            yes_bps_after: fpmm::price_bps(y2, n2).0,
+        }
+        .publish(&env);
+        Ok(shares)
+    }
+
+    /// Record the result. Only the resolver, only after close, only once.
+    pub fn resolve(
+        env: Env,
+        market_id: BytesN<32>,
+        outcome: Outcome,
+        evidence_hash: BytesN<32>,
+    ) -> Result<(), Error> {
+        let cfg = storage::config(&env)?;
+        cfg.resolver.require_auth();
+        let mut m = storage::market(&env, &market_id)?;
+        if let Status::Resolved(_) = m.status {
+            return Err(Error::AlreadyResolved);
+        }
+        if env.ledger().timestamp() < m.close_ts {
+            return Err(Error::TooEarly);
+        }
+        m.status = Status::Resolved(outcome);
+        storage::set_market(&env, &market_id, &m);
+        events::Resolved {
+            market_id,
+            outcome,
+            evidence_hash,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Anyone may void a market still unresolved 72 hours after close; everyone is refunded.
+    pub fn void_expired(env: Env, market_id: BytesN<32>) -> Result<(), Error> {
+        let mut m = storage::market(&env, &market_id)?;
+        if let Status::Resolved(_) = m.status {
+            return Err(Error::AlreadyResolved);
+        }
+        let expiry = m
+            .close_ts
+            .checked_add(VOID_AFTER_SECS)
+            .ok_or(Error::MathOverflow)?;
+        if env.ledger().timestamp() < expiry {
+            return Err(Error::NotExpired);
+        }
+        m.status = Status::Resolved(Outcome::Void);
+        storage::set_market(&env, &market_id, &m);
+        events::Resolved {
+            market_id,
+            outcome: Outcome::Void,
+            evidence_hash: BytesN::from_array(&env, &[0; 32]),
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Pay each listed holder once: winning shares, or everything they paid in on a void.
+    /// The house also receives the pool's reserve of the winning side. Anyone may call it.
+    pub fn payout(env: Env, market_id: BytesN<32>, users: Vec<Address>) -> Result<(), Error> {
+        let cfg = storage::config(&env)?;
+        let m = storage::market(&env, &market_id)?;
+        let outcome = match m.status {
+            Status::Resolved(o) => o,
+            _ => return Err(Error::NotResolved),
+        };
+        let tok = token::Client::new(&env, &cfg.usdc);
+        for user in users.iter() {
+            if storage::is_paid(&env, &market_id, &user) {
+                continue;
+            }
+            let pos = storage::position(&env, &market_id, &user);
+            let mut amount = match outcome {
+                Outcome::Yes => pos.yes,
+                Outcome::No => pos.no,
+                Outcome::Void => pos.paid_in,
+            };
+            if user == cfg.house {
+                let pool = match outcome {
+                    Outcome::Yes => m.y,
+                    Outcome::No => m.n,
+                    Outcome::Void => 0,
+                };
+                amount = amount.checked_add(pool).ok_or(Error::MathOverflow)?;
+            }
+            storage::set_paid(&env, &market_id, &user);
+            if amount > 0 {
+                tok.transfer(&env.current_contract_address(), &user, &amount);
+            }
+            events::Paid {
+                market_id: market_id.clone(),
+                user,
+                amount,
+            }
+            .publish(&env);
+        }
+        Ok(())
+    }
+
+    /// `(yes_shares, no_shares, paid_in)` for one holder.
+    pub fn position(env: Env, market_id: BytesN<32>, user: Address) -> (i128, i128, i128) {
+        let p = storage::position(&env, &market_id, &user);
+        (p.yes, p.no, p.paid_in)
     }
 }
