@@ -31,7 +31,12 @@ Claim fields (leave out anything not said):
 - result: for half_time, "team" (team leads at the break) or "draw"
 - minute: for goal_before, the minute ("goal before 10 minutes" is 10)
 - when: "today", "tomorrow", a weekday like "saturday", or YYYY-MM-DD; leave out if not said
-Rules: a number with no "exactly" means at least that many ("Saka scores 2", "5 saves" are op gte); "over 2.5 goals" is op gte n 3; "under 2.5" is op lte n 2; "brace" is 2 goals, "hat-trick" 3;
+Rules: a number with no "exactly" means at least that many ("Saka scores 2", "5 saves" are op gte);
+"over N goals" means more than N ("over 2.5" is gte 3, "over 3" is gte 4); "under N" means fewer than N ("under 2.5" is lte 2, "under 3" is lte 2);
+"brace" is goals gte 2, "hat-trick" is goals gte 3;
+"X scores" or "X scores against Y" is player_stat goals gte 1; first_scorer is only for "scores first", "opens the scoring", "first goal";
+"beat", "smash", "thrash", "destroy", "win" are team_win; "goalless" is total_goals eq 0;
+a keeper "keeps a clean sheet" is clean_sheet with player set to the keeper;
 "to score" alone is goals gte 1; "booked"/"carded"/"collect yellow" is stat booked gte 1; "keep a clean sheet" is clean_sheet;
 "both teams to score"/"BTTS"/"GG" is both_teams_score; "win" with no opponent is team_win without opponent;
 Pidgin: "go" means will ("Saka go score"), "dey" can mean is, "no go" means will not.
@@ -73,13 +78,19 @@ export class LlmChain {
     private now: () => Date = () => new Date(),
   ) {}
 
+  /** "provider:model" for each model, in the order they are tried. */
+  models(): string[] {
+    return this.providers.map((p) => `${p.name}:${p.model}`);
+  }
+
   /** Whether any provider can be asked right now. */
   available(): boolean {
     return this.providers.some((p) => this.ready(p));
   }
 
+  /** Limits are per model (Groq: 100 a day, 10 a minute each), so pauses are too. */
   private ready(p: LlmProviderConfig) {
-    const until = this.pausedUntil.get(p.name);
+    const until = this.pausedUntil.get(`${p.name}:${p.model}`);
     return !until || this.now() >= until;
   }
 
@@ -143,7 +154,7 @@ export class LlmChain {
             }),
           });
     if (res.status === 429) {
-      this.pausedUntil.set(p.name, retryAfter(res, this.now()));
+      this.pausedUntil.set(`${p.name}:${p.model}`, retryAfter(res, this.now()));
       return undefined;
     }
     if (!res.ok) return undefined;
@@ -152,18 +163,21 @@ export class LlmChain {
   }
 }
 
-export const DEFAULT_MODELS = { groq: "llama-3.3-70b-versatile", gemini: "gemini-2.5-flash" } as const;
+/**
+ * Free models tried in order (checked 2026-12-21). Each has its own allowance, so when one runs
+ * out the next takes over. Override with a comma-separated AGENT_MODEL_GROQ / AGENT_MODEL_GEMINI.
+ */
+export const DEFAULT_MODELS = { groq: "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b", gemini: "gemini-3.5-flash-lite" } as const;
 
-/** One provider's settings from the environment, or undefined without a key. */
-export function providerFromEnv(name: "groq" | "gemini", env: Record<string, string | undefined>): LlmProviderConfig | undefined {
+/** One provider's models from the environment, empty without a key. */
+export function providerFromEnv(name: "groq" | "gemini", env: Record<string, string | undefined>): LlmProviderConfig[] {
   const apiKey = name === "groq" ? env.GROQ_API_KEY : env.GEMINI_API_KEY;
-  const model = (name === "groq" ? env.AGENT_MODEL_GROQ : env.AGENT_MODEL_GEMINI) || DEFAULT_MODELS[name];
-  return apiKey ? { name, apiKey, model } : undefined;
+  const models = ((name === "groq" ? env.AGENT_MODEL_GROQ : env.AGENT_MODEL_GEMINI) || DEFAULT_MODELS[name]).split(",").map((m) => m.trim()).filter(Boolean);
+  return apiKey ? models.map((model) => ({ name, apiKey, model })) : [];
 }
 
 /** Providers from the environment, in AGENT_PROVIDERS order; those without a key are left out. */
 export function llmFromEnv(env: Record<string, string | undefined>, fetchFn: typeof fetch = fetch): LlmChain {
   const order = (env.AGENT_PROVIDERS ?? "groq,gemini").split(",").map((s) => s.trim());
-  const list = order.flatMap((n) => (n === "groq" || n === "gemini" ? [providerFromEnv(n, env)].filter((x) => !!x) : []));
-  return new LlmChain(list as LlmProviderConfig[], fetchFn);
+  return new LlmChain(order.flatMap((n) => (n === "groq" || n === "gemini" ? providerFromEnv(n, env) : [])), fetchFn);
 }

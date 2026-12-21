@@ -8,6 +8,8 @@ export type ParseAnswer = ParseResult extends infer R ? (R extends { claim: Pars
 export async function parseClaim(text: string, ctx: ParseCtx, llm?: LlmChain, current?: ParsedClaim): Promise<ParseAnswer> {
   if (llm?.available()) {
     const got = await llm.parse(text, ctx, current);
+    // "Not a claim" from the LLM still gets the strict rule patterns as a second look.
+    if (got === null) return fallbackParse(text);
     if (got !== undefined) return got as ParseAnswer;
   }
   return fallbackParse(text);

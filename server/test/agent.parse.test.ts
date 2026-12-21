@@ -109,6 +109,14 @@ describe("drafting a market", () => {
     expect(d.ruleText).toMatch(/Settled by ESPN\./);
   });
 
+  it("team_claim_named_by_a_player_uses_the_players_team", async () => {
+    // "Raya keeps a clean sheet": the claim is about Arsenal, said through their keeper.
+    const claim: ParsedClaim = { kind: "clean_sheet", player: "Saka" };
+    const d = drafted(await draftMarket(claim, ctx, draftDeps()));
+    expect(d.subject.spec).toEqual({ kind: "clean_sheet", teamKey: "arsenal" });
+    expect(d.subject.fixture.key).toBe("arsenal|everton|2026-12-22");
+  });
+
   it("dual_market_needs_the_match_in_both_sources", async () => {
     // FPL hasn't listed Arsenal v Everton: a two-source market would never settle, so no draft.
     const deps = draftDeps();
@@ -231,6 +239,39 @@ describe("LLM providers", () => {
     expect(hits.at(-1)).toBe("groq");
   });
 
+  it("rotates_across_models_of_one_provider", async () => {
+    // Each free model has its own daily allowance: one running out must not pause the others.
+    const asked: string[] = [];
+    const spent = new Set(["openai/gpt-oss-120b"]);
+    const fetchFn = async (_u: string | URL | Request, init?: RequestInit) => {
+      const model = JSON.parse(String(init?.body)).model as string;
+      asked.push(model);
+      return spent.has(model) ? new Response("daily limit", { status: 429, headers: { "retry-after": "864" } }) : ok(claimJson);
+    };
+    const clock = { now: new Date("2026-12-21T10:00:00Z") };
+    const chain = new LlmChain(
+      [
+        { name: "groq", apiKey: "k", model: "openai/gpt-oss-120b" },
+        { name: "groq", apiKey: "k", model: "openai/gpt-oss-20b" },
+      ],
+      fetchFn as typeof fetch,
+      () => clock.now,
+    );
+    expect(await chain.parse("Saka will score", { userTz: TZ, nowUtc: clock.now })).toMatchObject({ claim: { player: "Saka" } });
+    expect(await chain.parse("Saka will score", { userTz: TZ, nowUtc: clock.now })).toMatchObject({ claim: { player: "Saka" } });
+    expect(asked).toEqual(["openai/gpt-oss-120b", "openai/gpt-oss-20b", "openai/gpt-oss-20b"]);
+    // After its Retry-After the first model is tried again.
+    spent.clear();
+    clock.now = new Date(clock.now.getTime() + 864_000);
+    await chain.parse("Saka will score", { userTz: TZ, nowUtc: clock.now });
+    expect(asked.at(-1)).toBe("openai/gpt-oss-120b");
+  });
+
+  it("models_come_from_a_comma_separated_list", () => {
+    const env = { GROQ_API_KEY: "k", GEMINI_API_KEY: "g", AGENT_MODEL_GROQ: "openai/gpt-oss-120b, qwen/qwen3.8-27b", AGENT_MODEL_GEMINI: "gemini-3.5-flash-lite" };
+    expect(llmFromEnv(env).models()).toEqual(["groq:openai/gpt-oss-120b", "groq:qwen/qwen3.8-27b", "gemini:gemini-3.5-flash-lite"]);
+  });
+
   it("invalid_llm_answer_is_not_trusted", async () => {
     const bad = JSON.stringify({ type: "claim", claim: { kind: "player_stat", player: "Saka", stat: "goals", op: "gte", n: -4 } });
     const chain = new LlmChain([{ name: "groq", apiKey: "k", model: "m" }], (async () => ok(bad)) as typeof fetch);
@@ -241,6 +282,12 @@ describe("LLM providers", () => {
     expect(await parseClaim("Saka will score", { userTz: TZ, nowUtc: NOW })).toEqual({ claim: { kind: "player_stat", player: "Saka", stat: "goals", op: "gte", n: 1 } });
     const down = new LlmChain([{ name: "groq", apiKey: "k", model: "m" }], (async () => new Response("", { status: 429 })) as typeof fetch);
     expect(await parseClaim("Saka will score", { userTz: TZ, nowUtc: NOW }, down)).toEqual({ claim: { kind: "player_stat", player: "Saka", stat: "goals", op: "gte", n: 1 } });
+  });
+
+  it("rules_get_a_second_look_when_the_llm_misses_a_plain_claim", async () => {
+    const none = new LlmChain([{ name: "groq", apiKey: "k", model: "m" }], (async () => ok(JSON.stringify({ type: "none" }))) as typeof fetch);
+    expect(await parseClaim("Saka will score", { userTz: TZ, nowUtc: NOW }, none)).toEqual({ claim: { kind: "player_stat", player: "Saka", stat: "goals", op: "gte", n: 1 } });
+    expect(await parseClaim("lol", { userTz: TZ, nowUtc: NOW }, none)).toBeNull();
   });
 
   it("api_keys_never_go_in_the_url", async () => {
@@ -260,7 +307,7 @@ describe("LLM providers", () => {
   // AC11: >= 90% of 50+ recorded phrasings parse to the right market. Replays the recorded
   // answers (fixtures/llm-replay.json, made by `pnpm agent:eval <provider> --record`); set
   // AGENT_EVAL_LIVE=1 with a key to ask the live API instead.
-  const phrasings = JSON.parse(readFileSync(new URL("../../fixtures/phrasings.json", import.meta.url), "utf8")) as { text: string; expect: Record<string, unknown> }[];
+  const phrasings = JSON.parse(readFileSync(new URL("../../fixtures/phrasings.json", import.meta.url), "utf8")) as { text: string; expect: Record<string, unknown> | Record<string, unknown>[] }[];
   const live = llmFromEnv(process.env.AGENT_EVAL_LIVE ? process.env : {});
   const replay = replayingFetch();
   it.skipIf(!live.available() && !replay.complete(phrasings.map((p) => p.text)))("llm_parse_accuracy_at_least_90_percent", async () => {

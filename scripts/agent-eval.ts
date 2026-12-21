@@ -16,9 +16,10 @@ const record = process.argv.includes("--record");
 if (name !== "groq" && name !== "gemini") throw new Error("usage: agent-eval groq|gemini [--record]");
 const spacingMs = Number(process.env.EVAL_SPACING_MS ?? (name === "groq" ? 2500 : 7000));
 
-const phrasings = JSON.parse(readFileSync(new URL("../fixtures/phrasings.json", import.meta.url), "utf8")) as { text: string; expect: Record<string, unknown> }[];
+const phrasings = JSON.parse(readFileSync(new URL("../fixtures/phrasings.json", import.meta.url), "utf8")) as { text: string; expect: Record<string, unknown> | Record<string, unknown>[] }[];
 const modelArg = process.argv.indexOf("--model");
-const provider = providerFromEnv(name, modelArg > 0 ? { ...process.env, [name === "groq" ? "AGENT_MODEL_GROQ" : "AGENT_MODEL_GEMINI"]: process.argv[modelArg + 1] } : process.env);
+// One model per run: --model, or the provider's first.
+const provider = providerFromEnv(name, modelArg > 0 ? { ...process.env, [name === "groq" ? "AGENT_MODEL_GROQ" : "AGENT_MODEL_GEMINI"]: process.argv[modelArg + 1] } : process.env)[0];
 if (!provider) throw new Error(`no ${name} key in server/.env`);
 
 // Keep the raw answers (for recording) and HTTP failures (to see quota or model errors).

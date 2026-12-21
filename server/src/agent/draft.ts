@@ -244,7 +244,12 @@ export async function draftMarket(claim: ParsedClaim, ctx: DraftCtx, deps: Draft
     player = r.ok;
     teamKey = player.teamKey;
   } else {
-    if (!claim.team && !claim.opponent) return { refuse: "Which match? Name a team." };
+    if (!claim.team && !claim.opponent && claim.player) {
+      // "Raya keeps a clean sheet": a team claim said through one of its players.
+      const r = await resolvePlayer(claim, ctx, deps, extraTeams);
+      if (!("ok" in r)) return r;
+      teamKey = r.ok.teamKey;
+    } else if (!claim.team && !claim.opponent) return { refuse: "Which match? Name a team." };
     if (claim.team) {
       const r = resolveTeam(claim.team, "team", extraTeams);
       if (!("ok" in r)) return r;
