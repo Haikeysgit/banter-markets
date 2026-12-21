@@ -1,0 +1,183 @@
+// BanterAI in a circle's chat (spec, Agent jobs):
+// - @BanterAI always gets a reply: a draft card, a question, a refusal with the reason, an answer
+//   about the open market, or what it can do.
+// - Untagged claims become at most one unprompted offer per 20 messages, only in circles that
+//   allow it and only while an LLM is available (spec D18: spotting pauses on the rule parser).
+// - Follow-ups edit the open card without a tag.
+// - Scheduled: a nudge 10 minutes before kickoff and a result announcement, each once.
+// It reads odds and posts messages. It has no keys and sends no transactions (AC12).
+import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
+
+import { postAgentMessage } from "../circles/service.js";
+import type { Db } from "../db/client.js";
+import { bets, circles, markets, messages, users } from "../db/schema.js";
+import { usd, type MarketsChain } from "../markets/service.js";
+import type { Hub } from "../stream/hub.js";
+import { converse, hasOpenConversation, type AgentReply } from "./converse.js";
+import type { DraftDeps } from "./draft.js";
+import type { LlmChain } from "./llm.js";
+import * as persona from "./persona.js";
+
+export const OFFER_EVERY = 20;
+const NUDGE_MS = 10 * 60_000;
+const USD = 10_000_000n;
+
+const MENTION = /@banterai\b[,:]?/gi;
+/** Cheap check before spending LLM quota on an untagged message. */
+const CLAIMISH = /\b(scores?|scored|goals?|wins?|beat|beats|smash|lose|draw|over|under|booked|carded|cards?|yellow|red|starts?|bench|corners?|shots?|assists?|clean sheet|btts|gg|brace|hat-?trick|half time|break|first|saves?|concede)\b|\d\s*-\s*\d/i;
+const EDITISH = /\b(make it|not|instead|change|rather|tomorrow|today|first|second|half)\b|\d/i;
+const WIN_Q = /(?:what|how much)[^?]*\bwin\b[^?$\d]*\$?\s*(\d{1,6}(?:\.\d{1,2})?)/i;
+const POOL_Q = /\b(pool|how much (?:is|dey) (?:in|inside))\b/i;
+
+export type BanterAIDeps = {
+  db: Db;
+  hub: Hub;
+  draft: DraftDeps;
+  llm?: LlmChain;
+  chain: Pick<MarketsChain, "quote" | "priceBps">;
+  now: () => Date;
+  /** Time zone for "today" and kickoff times; the app is Nigeria-first. */
+  userTz?: string;
+  log?: (msg: string, err?: unknown) => void;
+};
+
+export type IncomingMessage = { id: string; circleId: string; authorId: string | null; kind: string; body: string };
+
+const toStroops = (dollars: string) => {
+  const [whole, cents = ""] = dollars.split(".");
+  return BigInt(whole) * USD + BigInt((cents + "00").slice(0, 2)) * (USD / 100n);
+};
+
+export class BanterAI {
+  private tz: string;
+
+  constructor(private d: BanterAIDeps) {
+    this.tz = d.userTz ?? "Africa/Lagos";
+  }
+
+  private say(circleId: string, body: string, marketId: string | null = null) {
+    return postAgentMessage(this.d.db, this.d.hub, circleId, body, this.d.now(), marketId);
+  }
+
+  private async reply(circleId: string, r: AgentReply) {
+    if (r.type === "draft") await this.say(circleId, r.question, r.marketId);
+    else await this.say(circleId, r.text);
+  }
+
+  /** Called after every member message. Never throws: chat must not break because of BanterAI. */
+  async onMessage(m: IncomingMessage): Promise<void> {
+    try {
+      await this.handle(m);
+    } catch (e) {
+      (this.d.log ?? console.error)("BanterAI failed on a message", e);
+    }
+  }
+
+  private async handle(m: IncomingMessage) {
+    if (!m.authorId || m.kind !== "text") return;
+    const tagged = /@banterai\b/i.test(m.body);
+    const text = m.body.replace(MENTION, "").trim();
+    const who = { circleId: m.circleId, userId: m.authorId, userTz: this.tz };
+
+    if (tagged) {
+      const win = text.match(WIN_Q);
+      if (win) return this.answerWin(m.circleId, win[1]);
+      if (POOL_Q.test(text)) return this.answerPool(m.circleId);
+      const r = await converse(this.d, who, text);
+      return this.reply(m.circleId, r ?? { type: "clarify", text: persona.HELP });
+    }
+
+    const now = this.d.now();
+    const open = await hasOpenConversation(this.d.db, m.circleId, now);
+    const offer = await this.mayOffer(m, text);
+    if (!open && !offer) return;
+    const r = await converse(this.d, who, text, {
+      quiet: true,
+      allowNew: offer,
+      useLlm: offer || CLAIMISH.test(text) || EDITISH.test(text),
+    });
+    if (!r) return;
+    await this.reply(m.circleId, r);
+    if (offer && r.type === "draft") {
+      const [cur] = await this.d.db.select({ seq: messages.seq }).from(messages).where(eq(messages.id, m.id));
+      await this.d.db.update(circles).set({ agentLastOfferSeq: cur.seq }).where(eq(circles.id, m.circleId));
+    }
+  }
+
+  /** An unprompted offer is allowed: circle listens, an LLM is up, it looks like a claim, 20 messages since the last. */
+  private async mayOffer(m: IncomingMessage, text: string): Promise<boolean> {
+    if (!this.d.llm?.available() || !CLAIMISH.test(text)) return false;
+    const [c] = await this.d.db.select().from(circles).where(eq(circles.id, m.circleId));
+    if (!c?.agentListens) return false;
+    if (c.agentLastOfferSeq === null) return true;
+    const [cur] = await this.d.db.select({ seq: messages.seq }).from(messages).where(eq(messages.id, m.id));
+    const [{ n }] = await this.d.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(messages)
+      .where(and(eq(messages.circleId, m.circleId), isNotNull(messages.authorId), gt(messages.seq, c.agentLastOfferSeq), lt(messages.seq, cur.seq)));
+    return n >= OFFER_EVERY;
+  }
+
+  /** The circle's open market people are most likely asking about: the latest one still taking bets. */
+  private async openMarket(circleId: string) {
+    const [m] = await this.d.db
+      .select()
+      .from(markets)
+      .where(and(eq(markets.circleId, circleId), eq(markets.status, "open"), gt(markets.closeAt, this.d.now())))
+      .orderBy(sql`${markets.createdAt} desc`)
+      .limit(1);
+    return m;
+  }
+
+  private async answerWin(circleId: string, dollars: string) {
+    const m = await this.openMarket(circleId);
+    if (!m) return this.say(circleId, persona.NO_OPEN_MARKET);
+    const stake = toStroops(dollars);
+    const [yes, no] = await Promise.all([this.d.chain.quote(m.onchainId, "yes", stake), this.d.chain.quote(m.onchainId, "no", stake)]);
+    return this.say(circleId, persona.whatDoIWin(m.question, usd(stake), usd(yes), usd(no)));
+  }
+
+  private async answerPool(circleId: string) {
+    const m = await this.openMarket(circleId);
+    if (!m) return this.say(circleId, persona.NO_OPEN_MARKET);
+    const [{ total }] = await this.d.db.select({ total: sql<string>`coalesce(sum(${bets.amount}), 0)` }).from(bets).where(eq(bets.marketId, m.id));
+    const price = await this.d.chain.priceBps(m.onchainId);
+    return this.say(circleId, persona.pool(m.question, usd(BigInt(total)), Math.round(price.yes / 100)));
+  }
+
+  /** Scheduled pass: nudges and announcements. */
+  async tick(): Promise<void> {
+    const now = this.d.now();
+    const soon = await this.d.db
+      .select()
+      .from(markets)
+      .where(and(eq(markets.status, "open"), isNotNull(markets.circleId), isNull(markets.nudgedAt), gt(markets.closeAt, now), lte(markets.closeAt, new Date(now.getTime() + NUDGE_MS))));
+    for (const m of soon) {
+      const sides = new Set((await this.d.db.select({ side: bets.side }).from(bets).where(eq(bets.marketId, m.id))).map((b) => b.side));
+      const empty = sides.size === 1 ? (sides.has("yes") ? "NO" : "YES") : undefined;
+      await this.say(m.circleId!, persona.nudge(m.question, empty));
+      await this.d.db.update(markets).set({ nudgedAt: now }).where(eq(markets.id, m.id));
+    }
+
+    const settled = await this.d.db
+      .select()
+      .from(markets)
+      .where(and(inArray(markets.status, ["resolved_yes", "resolved_no", "void"]), isNotNull(markets.circleId), isNull(markets.announcedAt)));
+    for (const m of settled) {
+      const outcome = m.status === "void" ? "void" : m.status === "resolved_yes" ? "yes" : "no";
+      const winners: { handle: string; amount: string }[] = [];
+      if (outcome !== "void") {
+        // What each winner is paid is their shares on the winning side, locked when they bet.
+        const rows = await this.d.db
+          .select({ handle: users.handle, shares: sql<string>`sum(${bets.shares})` })
+          .from(bets)
+          .innerJoin(users, eq(users.id, bets.userId))
+          .where(and(eq(bets.marketId, m.id), eq(bets.side, outcome)))
+          .groupBy(users.handle);
+        for (const r of rows.sort((a, b) => Number(BigInt(b.shares) - BigInt(a.shares)))) winners.push({ handle: r.handle, amount: usd(BigInt(r.shares)) });
+      }
+      await this.say(m.circleId!, persona.announce(m.question, outcome, winners));
+      await this.d.db.update(markets).set({ announcedAt: now }).where(eq(markets.id, m.id));
+    }
+  }
+}

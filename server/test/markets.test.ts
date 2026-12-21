@@ -6,6 +6,7 @@ import { buildApp } from "../src/app.js";
 import { ContractCallError } from "../src/chain/errors.js";
 import { loadConfig } from "../src/config.js";
 import { createDb } from "../src/db/client.js";
+import { agentState } from "../src/db/schema.js";
 import { insertDraft } from "../src/markets/service.js";
 import type { MarketsChain } from "../src/markets/service.js";
 import { register } from "./helpers.js";
@@ -112,6 +113,27 @@ describe("markets", () => {
     const res = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(50n * USD) });
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toBe("You have $40.00. Bet that or less.");
+  });
+
+  it("bet_over_half_the_balance_comes_back_with_a_gentle_warning", async () => {
+    h = await harness();
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    h.state.balance = 100n * USD;
+    const big = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(60n * USD) });
+    expect(big.statusCode).toBe(200);
+    expect(big.json().warning).toMatch(/more than half/);
+    const small = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(50n * USD) });
+    expect(small.json().warning).toBeUndefined();
+  });
+
+  it("not_now_ends_banterai_conversation_for_members_only", async () => {
+    h = await harness();
+    await h.db.insert(agentState).values({ circleId: h.circle.id, claim: { kind: "draw" }, marketId: h.draft.id, updatedAt: h.clock.now });
+    const outsider = await register(h.app, "stranger", addr());
+    expect((await post(h, `/api/markets/${h.draft.id}/dismiss`, outsider.cookie)).statusCode).toBe(403);
+    expect(await h.db.select().from(agentState)).toHaveLength(1);
+    expect((await post(h, `/api/markets/${h.draft.id}/dismiss`, h.tunde.cookie)).statusCode).toBe(204);
+    expect(await h.db.select().from(agentState)).toHaveLength(0);
   });
 
   it("prepare_rejects_amount_above_user_limit", async () => {

@@ -1,4 +1,4 @@
-import { buildApp } from "../src/app.js";
+import { buildApp, type AppDeps } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { createDb } from "../src/db/client.js";
 
@@ -6,7 +6,7 @@ export const ADDR_A = "CDA6POREAZIKWXTPUGKQJHIXJNDLU672D4KK2COHQNHHWJE2QJLH7ZFV"
 export const ADDR_B = "CCNCYR3HAXGBDKMGRXKHDKE3IJQS2XITRZWVK6LH3CADPWSZ42SDFL56";
 
 /** A fresh app on an in-memory database, a fake chain and a controllable clock. */
-export async function testApp() {
+export async function testApp(opts: { agent?: AppDeps["agent"] } = {}) {
   const { db, close } = await createDb({ memory: true });
   const minted: { to: string; amount: bigint }[] = [];
   const clock = { now: new Date("2026-12-21T12:00:00Z") };
@@ -20,6 +20,7 @@ export async function testApp() {
       },
     },
     now: () => clock.now,
+    agent: opts.agent,
   });
   return { app, db, minted, clock, close: async () => (await app.close(), await close()) };
 }

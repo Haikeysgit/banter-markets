@@ -1,6 +1,7 @@
 // Rule-based parser for when no LLM is available (spec, "Fallback with no LLM key"). It handles
 // the six spec patterns, light Pidgin ("Saka go score") included, and refuses opinion claims.
 import type { ParsedClaim, ParseResult } from "./claim.js";
+import { OPINION as OPINION_REPLY } from "./persona.js";
 
 const NAME = "([A-Za-zÀ-ÿ'.\\- ]{2,40}?)";
 const WILL = "(?:will |to |go |gon |gonna |shall )?";
@@ -69,7 +70,7 @@ export function fallbackParse(text: string): ParseResult {
   const t = tidy(text.replace(/@banterai\b/gi, "").replace(/[!?.]+$/g, ""));
   if (!t) return null;
   if (OPINION.test(t) && /\b(is|are|was|be|dey)\b/i.test(t)) {
-    return { refuse: "That's an opinion, and football data can't settle it. Try something the match can prove, like \"Saka scores\" or \"Arsenal beat Chelsea\"." };
+    return { refuse: OPINION_REPLY };
   }
   for (const r of RULES) {
     const m = t.match(r.re);

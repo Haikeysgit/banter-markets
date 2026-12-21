@@ -21,7 +21,8 @@ export type Config = {
 };
 
 export function loadConfig(raw: Record<string, string | undefined> = process.env): Config {
-  const e = Env.parse(raw);
+  // "KEY=" with nothing after it (a copied .env.example) means the same as leaving it out.
+  const e = Env.parse(Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== undefined && v.trim() !== "")));
   if (e.NODE_ENV === "production") {
     if (!e.DATABASE_URL) throw new Error("DATABASE_URL is required in production");
     if (!e.BANTER_KEYS) throw new Error("BANTER_KEYS is required in production");

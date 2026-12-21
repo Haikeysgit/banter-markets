@@ -43,6 +43,13 @@
       "when": 1797838731575,
       "tag": "0005_cooing_red_skull",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797848290224,
+      "tag": "0006_bitter_nomad",
+      "breakpoints": true
     }
   ]
 }

@@ -115,6 +115,14 @@ export async function postMessage(db: Db, hub: Hub, userId: string, circleId: st
   return view;
 }
 
+/** BanterAI speaking in a circle: plain text, or a market card pointing at a market. */
+export async function postAgentMessage(db: Db, hub: Hub, circleId: string, body: string, now: Date, marketId: string | null = null) {
+  const [m] = await db.insert(messages).values({ circleId, authorId: null, kind: marketId ? "market_card" : "agent", body, marketId, createdAt: now }).returning();
+  const view = shape({ ...m, authorId: null, authorHandle: null });
+  hub.publish(`circle:${circleId}`, { type: "message", data: view });
+  return view;
+}
+
 /** The circles a user belongs to, with member count and last message, most recent first. */
 export async function myCircles(db: Db, userId: string) {
   const mine = await db

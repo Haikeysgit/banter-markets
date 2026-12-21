@@ -11,7 +11,10 @@ import { streamRoutes } from "./stream/routes.js";
 import { marketRoutes } from "./markets/routes.js";
 import type { MarketsChain } from "./markets/service.js";
 
-export type AppDeps = { db: Db; config: Config; chain: Chain; markets?: MarketsChain; now?: () => Date; hub?: Hub };
+/** BanterAI hears every member message after it is saved (agent/behaviors.ts). */
+export type AgentHook = { onMessage(m: { id: string; circleId: string; authorId: string | null; kind: string; body: string }): Promise<void> };
+
+export type AppDeps = { db: Db; config: Config; chain: Chain; markets?: MarketsChain; now?: () => Date; hub?: Hub; agent?: AgentHook };
 
 export function buildApp(deps: AppDeps) {
   const app = Fastify({ logger: deps.config.env === "development" });
@@ -30,7 +33,7 @@ export function buildApp(deps: AppDeps) {
   app.get("/api/health", async () => ({ ok: true }));
   app.register(async (scope) => {
     accountRoutes(scope, { db: deps.db, chain: deps.chain, now, secureCookies: deps.config.env === "production" });
-    circleRoutes(scope, { db: deps.db, hub, now });
+    circleRoutes(scope, { db: deps.db, hub, now, agent: deps.agent });
     streamRoutes(scope, { db: deps.db, hub, now });
     if (deps.markets) marketRoutes(scope, { db: deps.db, chain: deps.markets, hub, now });
   });

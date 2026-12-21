@@ -55,6 +55,8 @@ export const circles = pgTable("circles", {
   inviteCode: text("invite_code").notNull().unique(),
   ownerId: uuid("owner_id").notNull().references(() => users.id),
   agentListens: boolean("agent_listens").notNull().default(true),
+  /** Message seq of BanterAI's last unprompted offer here (at most one per 20 messages). */
+  agentLastOfferSeq: bigint("agent_last_offer_seq", { mode: "number" }),
   isDemo: boolean("is_demo").notNull().default(false),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
@@ -90,6 +92,9 @@ export const markets = pgTable("markets", {
   resolverCheckedAt: ts("resolver_checked_at"),
   /** When every bettor and the house had been sent their payout or refund. */
   paidOutAt: ts("paid_out_at"),
+  /** BanterAI's 10-minute nudge and result announcement, each sent once. */
+  nudgedAt: ts("nudged_at"),
+  announcedAt: ts("announced_at"),
   createdTx: text("created_tx"),
   resolvedTx: text("resolved_tx"),
   createdAt: ts("created_at").notNull().defaultNow(),

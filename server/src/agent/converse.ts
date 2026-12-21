@@ -99,7 +99,20 @@ export function followUp(text: string, c: ParsedClaim): ParsedClaim | undefined 
   return undefined;
 }
 
-export async function converse(d: AgentDeps, who: Speaker, text: string): Promise<AgentReply | null> {
+/**
+ * How to treat a message. Tagged messages use the defaults. For untagged chat, behaviors.ts sets
+ * `quiet` (speak only with a draft), `allowNew` (a fresh claim may become an offer) and `useLlm`
+ * (spend free quota only on messages that look like claims or edits).
+ */
+export type ConverseOpts = { allowNew?: boolean; quiet?: boolean; useLlm?: boolean };
+
+/** Whether this circle has a conversation BanterAI is still in (an open draft or question). */
+export async function hasOpenConversation(db: Db, circleId: string, now: Date): Promise<boolean> {
+  return (await load(db, circleId, now)) !== null;
+}
+
+export async function converse(d: AgentDeps, who: Speaker, text: string, opts: ConverseOpts = {}): Promise<AgentReply | null> {
+  const { allowNew = true, quiet = false, useLlm = true } = opts;
   const now = d.now();
   const state = await load(d.db, who.circleId, now);
 
@@ -109,10 +122,14 @@ export async function converse(d: AgentDeps, who: Speaker, text: string): Promis
     if (o) return redraft(d, who, applyChoice(state.claim, state.pending, o), state.marketId);
   }
 
-  const parsed = await parseClaim(text, { userTz: who.userTz, nowUtc: now }, d.llm, state?.claim);
-  if (parsed && "claim" in parsed) return redraft(d, who, parsed.claim, parsed.edit && state ? state.marketId : null);
-  if (parsed && "refuse" in parsed) return { type: "refuse", text: parsed.refuse };
-  if (parsed && "clarify" in parsed) return { type: "clarify", text: parsed.clarify };
+  const parsed = await parseClaim(text, { userTz: who.userTz, nowUtc: now }, useLlm ? d.llm : undefined, state?.claim);
+  if (parsed && "claim" in parsed) {
+    if (parsed.edit && state) return redraft(d, who, parsed.claim, state.marketId);
+    if (allowNew) return redraft(d, who, parsed.claim, null, quiet);
+    return null;
+  }
+  if (!quiet && parsed && "refuse" in parsed) return { type: "refuse", text: parsed.refuse };
+  if (!quiet && parsed && "clarify" in parsed) return { type: "clarify", text: parsed.clarify };
 
   // Not a new claim: maybe a follow-up to the open one.
   if (state) {
@@ -122,9 +139,11 @@ export async function converse(d: AgentDeps, who: Speaker, text: string): Promis
   return null;
 }
 
-async function redraft(d: AgentDeps, who: Speaker, claim: ParsedClaim, marketId: string | null): Promise<AgentReply> {
+async function redraft(d: AgentDeps, who: Speaker, claim: ParsedClaim, marketId: string | null, quiet = false): Promise<AgentReply | null> {
   const now = d.now();
   const out = await draftMarket(claim, { userTz: who.userTz, nowUtc: now, circleId: who.circleId, creatorId: who.userId, matchday: who.matchday }, d.draft);
+  // An unprompted offer that can't become a clean draft says nothing at all.
+  if (quiet && !("draft" in out)) return null;
   if ("refuse" in out) return { type: "refuse", text: out.refuse };
   if ("clarify" in out) {
     await save(d.db, who.circleId, { claim, pending: out.pending, marketId }, now);

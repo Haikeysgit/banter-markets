@@ -83,6 +83,15 @@ describe("config", () => {
     ).not.toThrow();
   });
 
+  it("config_treats_empty_values_as_unset", () => {
+    // A copied .env.example has "DATABASE_URL=" with nothing after it: that means "use local PGlite".
+    const c = loadConfig({ DATABASE_URL: "", BANTER_KEYS: "", PORT: "" });
+    expect(c.databaseUrl).toBeUndefined();
+    expect(c.keysJson).toBeUndefined();
+    expect(c.port).toBe(8787);
+    expect(() => loadConfig({ NODE_ENV: "production", DATABASE_URL: "", BANTER_KEYS: "{}" })).toThrow(/DATABASE_URL/);
+  });
+
   it("config_defaults_for_local_runs", () => {
     const c = loadConfig({});
     expect(c.port).toBe(8787);

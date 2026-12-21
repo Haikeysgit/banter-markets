@@ -1,6 +1,6 @@
 // Server entry: config, database (migrations on boot), chain wiring, HTTP.
 import { Address, Keypair, nativeToScVal } from "@stellar/stellar-sdk";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { buildApp } from "./app.js";
@@ -22,7 +22,12 @@ import { FplProvider } from "./football/fpl.js";
 import { RateLimiter, liveFetch } from "./football/http.js";
 import { WATCH_EVERY_MS, watchFixtures } from "./resolver/fixtureWatch.js";
 import { Resolver, type ResolverDeps } from "./resolver/worker.js";
+import { BanterAI } from "./agent/behaviors.js";
+import { llmFromEnv } from "./agent/llm.js";
+import { buildPlayerDirectory, type PlayerCandidate } from "./football/entityIndex.js";
 
+// Local runs read server/.env (LLM keys); hosts set real environment variables instead.
+if (existsSync(".env")) process.loadEnvFile(".env");
 const config = loadConfig();
 const { db } = await createDb({ url: config.databaseUrl, dir: join(config.dataDir, "pglite") });
 const keys = config.keysJson
@@ -39,10 +44,37 @@ const ctx: onchain.ChainCtx = {
   allow: { markets: deployment.markets, accountWasmHash: ACCOUNT_WASM_HASH },
   guard: new SponsorGuard(),
 };
+// Football data, shared by BanterAI and the resolver. At most one request a second per source:
+// these are free, unofficial APIs.
+const espn = new EspnProvider(liveFetch(new RateLimiter(1, 5)));
+const fpl = new FplProvider(liveFetch(new RateLimiter(1, 5)));
+
+// Every player the data knows, rebuilt every 6 hours (it costs many requests).
+let directory: { at: number; players: PlayerCandidate[] } | undefined;
+const players = async (around: Date) => {
+  if (!directory || Date.now() - directory.at > 6 * 3_600_000) directory = { at: Date.now(), players: await buildPlayerDirectory(fpl, espn, around) };
+  return directory.players;
+};
+
+const odds = {
+  quote: (id: Buffer, side: onchain.Side, amount: bigint) => onchain.quote(ctx, id, side, amount),
+  priceBps: (id: Buffer) => onchain.priceBps(ctx, id),
+};
+// BanterAI reads odds and posts messages. It gets no keys and no way to send a transaction.
+const banterAI = new BanterAI({
+  db,
+  hub,
+  draft: { espn, fpl, players },
+  llm: llmFromEnv(process.env),
+  chain: odds,
+  now: () => new Date(),
+});
+
 const app = buildApp({
   db,
   config,
   hub,
+  agent: banterAI,
   markets: {
     createMarket: (m) => onchain.createMarketOnChain(ctx, m),
     quote: (id, side, amount) => onchain.quote(ctx, id, side, amount),
@@ -70,8 +102,10 @@ await app.listen({ port: config.port, host: "0.0.0.0" });
 const startLedger = Number(process.env.INDEXER_START_LEDGER) || (await rpc.getLatestLedger()).sequence - 17_280;
 new Indexer({ db, hub, rpc, contractId: deployment.markets, startLedger, log: (m, e) => console.error(m, e) }).start();
 
+// BanterAI's nudges and result announcements.
+setInterval(() => void banterAI.tick().catch((e) => console.error("BanterAI pass failed", e)), 60_000);
+
 // Settle closed markets and pay out (every minute), and watch open markets' kickoffs (every 10).
-// One request a second per source at most: these are free, unofficial APIs.
 const resolverDeps: ResolverDeps = {
   db,
   chain: {
@@ -79,10 +113,7 @@ const resolverDeps: ResolverDeps = {
     payout: (id, list) => onchain.payoutOnChain(ctx, id, list),
     setClose: (id, ts) => onchain.setCloseOnChain(ctx, id, ts),
   },
-  providers: {
-    espn: new EspnProvider(liveFetch(new RateLimiter(1, 5))),
-    fpl: new FplProvider(liveFetch(new RateLimiter(1, 5))),
-  },
+  providers: { espn, fpl },
   houseAddress: deployment.house, // the address the contract pays the house at
   now: () => new Date(),
 };

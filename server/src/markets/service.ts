@@ -8,7 +8,8 @@ import { ContractCallError, ContractError } from "../chain/errors.js";
 import { EXPLORER } from "../chain/network.js";
 import { isMember } from "../circles/service.js";
 import type { Db } from "../db/client.js";
-import { betSubmissions, bets, faucetGrants, markets, payouts, users } from "../db/schema.js";
+import { agentState, betSubmissions, bets, faucetGrants, markets, payouts, users } from "../db/schema.js";
+import { RISKY_BET } from "../agent/persona.js";
 import type { Hub } from "../stream/hub.js";
 
 export type Side = "yes" | "no";
@@ -129,6 +130,13 @@ export async function openMarket(db: Db, chain: MarketsChain, hub: Hub, user: Us
   return view(opened.m);
 }
 
+/** "Not now" on a draft card: BanterAI drops the conversation. The draft stays, unopened. */
+export async function dismissDraft(db: Db, user: User, id: string) {
+  const m = await loadMarket(db, id);
+  if (!m.circleId || !(await isMember(db, user.id, m.circleId))) throw new HttpError(403, "This market belongs to a circle you're not in.");
+  await db.delete(agentState).where(and(eq(agentState.circleId, m.circleId), eq(agentState.marketId, id)));
+}
+
 export async function quoteMarket(db: Db, chain: MarketsChain, user: User, id: string, side: string, amountRaw: string) {
   const m = await loadMarket(db, id);
   await requireAccess(db, user, m);
@@ -200,7 +208,9 @@ export async function prepareBet(db: Db, chain: MarketsChain, user: User, body: 
     invocationHash: invHash(prepared.invocation),
     createdAt: now,
   });
-  return { ...prepared, quotedShares: quotedShares.toString(), minShares: minShares.toString() };
+  // A gentle check before signing when one bet is over half the balance; never a block.
+  const warning = amount * 2n > balance ? RISKY_BET : undefined;
+  return { ...prepared, quotedShares: quotedShares.toString(), minShares: minShares.toString(), ...(warning ? { warning } : {}) };
 }
 
 async function waitForResult(db: Db, authKey: string) {

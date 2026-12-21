@@ -86,6 +86,16 @@ describe("circles", () => {
     expect(seen[0].data).toMatchObject({ body: "Saka scores Saturday", kind: "text", author: { handle: "tunde" } });
   });
 
+  it("posting_a_message_hands_it_to_banterai", async () => {
+    const heard: unknown[] = [];
+    t = await testApp({ agent: { onMessage: async (m) => void heard.push(m) } });
+    const owner = await register(t.app, "tunde", addr());
+    const circle = (await t.app.inject({ method: "POST", url: "/api/circles", headers: { cookie: owner.cookie }, payload: { name: "Yaba Ballers" } })).json();
+    const res = await t.app.inject({ method: "POST", url: `/api/circles/${circle.id}/messages`, headers: { cookie: owner.cookie }, payload: { body: "@BanterAI Saka scores" } });
+    await new Promise((r) => setTimeout(r, 10)); // BanterAI runs after the reply, never delaying it
+    expect(heard).toEqual([{ id: res.json().id, circleId: circle.id, authorId: res.json().author.id, kind: "text", body: "@BanterAI Saka scores" }]);
+  });
+
   it("messages_page_newest_first_with_before_cursor", async () => {
     const { app, owner, circle } = await makeCircle();
     const ids: string[] = [];

@@ -4,10 +4,11 @@ import { z } from "zod";
 import { requireUser } from "../accounts/routes.js";
 import { HttpError } from "../accounts/service.js";
 import type { Db } from "../db/client.js";
+import type { AgentHook } from "../app.js";
 import type { Hub } from "../stream/hub.js";
 import { createCircle, joinCircle, listMessages, myCircles, postMessage, removeMember } from "./service.js";
 
-export function circleRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now: () => Date }) {
+export function circleRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now: () => Date; agent?: AgentHook }) {
   const { db, hub, now } = deps;
   const user = (req: Parameters<typeof requireUser>[1]) => requireUser(db, req, now());
 
@@ -42,6 +43,8 @@ export function circleRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now
     const body = z.object({ body: z.string() }).safeParse(req.body);
     if (!body.success) throw new HttpError(400, "Messages are 1 to 1,000 characters.");
     const m = await postMessage(db, hub, (await user(req)).id, req.params.id, body.data.body, now());
+    // BanterAI answers in its own time: the sender's message is never held up by it.
+    if (deps.agent) setImmediate(() => void deps.agent!.onMessage({ id: m.id, circleId: m.circleId, authorId: m.author!.id, kind: m.kind, body: m.body }));
     reply.code(201);
     return m;
   });
