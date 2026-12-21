@@ -26,4 +26,4 @@ export function livePriceSources(espn: LineSource, fpl?: SeasonSource): PriceSou
 }
 
 /** The opening price function the draft uses. */
-export const livePrice = (espn: LineSource, fpl?: SeasonSource) => openingPrice(livePriceSources(espn, fpl));
+export const livePrice = (espn: LineSource, fpl?: SeasonSource, log: (msg: string) => void = console.warn) => openingPrice(livePriceSources(espn, fpl), { log });

@@ -36,31 +36,35 @@ function fromLine(line: MatchLine, spec: MarketSpec, f: Fixture): number | undef
   return scoreProb(fitGoals(line), spec, f);
 }
 
-async function attempt<T>(fn: () => Promise<T | undefined>): Promise<T | undefined> {
-  try {
-    return await fn();
-  } catch {
-    return undefined;
-  }
-}
-
-export function openingPrice(src: PriceSources) {
+export function openingPrice(src: PriceSources, opts: { log?: (msg: string) => void } = {}) {
   return async (spec: MarketSpec, f: Fixture): Promise<number> => {
+    const why: string[] = [];
+    const attempt = async <T>(what: string, fn: () => Promise<T | undefined>): Promise<T | undefined> => {
+      try {
+        return await fn();
+      } catch (e) {
+        why.push(`${what}: ${(e as Error)?.message ?? e}`);
+        return undefined;
+      }
+    };
     if (SCORE_KINDS.has(spec.kind)) {
-      const p = await attempt(async () => {
+      const p = await attempt("line", async () => {
         const line = await src.line(f);
         return line && fromLine(line, spec, f);
       });
       if (p !== undefined) return toBps(p);
     }
     if (spec.kind === "player_stat" && RATE_STATS.has(spec.stat)) {
-      const p = await attempt(async () => {
+      const p = await attempt("player", async () => {
         const r = await src.player(spec, f);
         return r && playerProb({ stat: spec.stat, op: spec.op, n: spec.n }, r);
       });
       if (p !== undefined) return toBps(p);
     }
-    const form = await attempt(() => src.form(spec, f));
-    return form ? openingOdds(form) : 5000;
+    const form = await attempt("form", () => src.form(spec, f));
+    const bps = form ? openingOdds(form) : 5000;
+    // Even money means no source could price it: say so, never silently.
+    if (bps === 5000 && (!form || form.length < 3)) opts.log?.(`opening price fell back to 50% for ${spec.kind} on ${f.key}: ${why.join("; ") || "too few recent matches"}`);
+    return bps;
   };
 }

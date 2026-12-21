@@ -48,10 +48,18 @@ export const friendKey = (seed: string, handle: string) => Keypair.fromRawEd2551
 
 let seeding: Promise<string> | undefined;
 
+/**
+ * Make sure the demo circle exists with friends and three live markets. The server calls this at
+ * startup and every half hour, so a judge's tap only adds them to a circle that's ready.
+ */
+export function prepareDemo(d: DemoDeps): Promise<string> {
+  seeding ??= ensureDemoCircle(d).finally(() => (seeding = undefined));
+  return seeding;
+}
+
 /** Join the demo circle, creating it first if needed. Returns its id. */
 export async function joinDemo(d: DemoDeps, user: { id: string }): Promise<{ circleId: string }> {
-  seeding ??= ensureDemoCircle(d).finally(() => (seeding = undefined));
-  const circleId = await seeding;
+  const circleId = await prepareDemo(d);
   await d.db.insert(circleMembers).values({ circleId, userId: user.id }).onConflictDoNothing();
   return { circleId };
 }

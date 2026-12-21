@@ -31,7 +31,7 @@ import { FxWorker } from "./fx/worker.js";
 import { runMatchday } from "./markets/matchday.js";
 import { DemoBettors } from "./demo/bettors.js";
 import { settleDueReplays } from "./demo/replay.js";
-import type { DemoDeps } from "./demo/seed.js";
+import { prepareDemo, type DemoDeps } from "./demo/seed.js";
 import { llmFromEnv } from "./agent/llm.js";
 import { buildPlayerDirectory, type PlayerCandidate } from "./football/entityIndex.js";
 
@@ -128,6 +128,11 @@ const demo: DemoDeps = {
   now: () => new Date(),
 };
 new DemoBettors(demo).start();
+// Ready before anyone taps "Try the demo": friends' wallets and live markets, kept topped up. It
+// waits a little so the football data warms up first and the opening prices aren't starved.
+const warmDemo = () => void prepareDemo(demo).catch((e) => console.error("demo prep failed", e));
+setTimeout(warmDemo, 20_000);
+setInterval(warmDemo, 30 * 60_000);
 setInterval(() => void settleDueReplays(demo).catch((e) => console.error("replay settle failed", e)), 5_000);
 
 const app = buildApp({

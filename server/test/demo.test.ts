@@ -5,7 +5,7 @@ import { createDb } from "../src/db/client.js";
 import { bets, circleMembers, circles, markets, messages, users } from "../src/db/schema.js";
 import { DemoBettors } from "../src/demo/bettors.js";
 import { settleDueReplays, startReplay } from "../src/demo/replay.js";
-import { DEMO_FRIENDS, joinDemo, type DemoDeps } from "../src/demo/seed.js";
+import { DEMO_FRIENDS, joinDemo, prepareDemo, type DemoDeps } from "../src/demo/seed.js";
 import { FakeChain } from "../src/e2e/fakeChain.js";
 import { e2eFootball } from "../src/e2e/fixtures.js";
 import { Hub } from "../src/stream/hub.js";
@@ -42,6 +42,18 @@ async function setup() {
 }
 
 describe("judge demo kit", () => {
+  it("demo_is_ready_before_anyone_taps_it", async () => {
+    // Prepared at startup, so a judge's tap doesn't wait for wallets and markets on-chain.
+    const t = await setup();
+    const circleId = await prepareDemo(t.deps);
+    expect((await t.db.select().from(markets).where(eq(markets.circleId, circleId))).filter((m) => m.status === "open")).toHaveLength(3);
+    const before = (await t.db.select().from(markets)).length + (await t.db.select().from(users)).length;
+    const joined = await joinDemo(t.deps, t.judge);
+    expect(joined.circleId).toBe(circleId);
+    // Nothing new made for the judge: no markets, no wallets.
+    expect((await t.db.select().from(markets)).length + (await t.db.select().from(users)).length).toBe(before);
+  });
+
   it("demo_users_and_circles_are_labeled_demo", async () => {
     const t = await setup();
     const { circleId } = await joinDemo(t.deps, t.judge);

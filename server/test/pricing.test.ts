@@ -145,6 +145,20 @@ describe("opening price", () => {
     expect(await price({ kind: "team_stat", teamKey: "aston-villa", stat: "corners", op: "gte", n: 5 })).toBe(9000);
   });
 
+  it("an_even_money_fallback_is_logged_with_the_reason", async () => {
+    const logs: string[] = [];
+    const down = async () => {
+      throw new Error("ESPN 429");
+    };
+    const p = await openingPrice({ line: down, form: down, player: down }, { log: (m) => logs.push(m) })({ kind: "team_win", teamKey: "aston-villa" }, F);
+    expect(p).toBe(5000);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatch(/team_win.*aston-villa\|leeds-united.*ESPN 429/);
+    // A real price logs nothing.
+    await openingPrice(sources(), { log: (m) => logs.push(m) })({ kind: "draw" }, F);
+    expect(logs).toHaveLength(1);
+  });
+
   it("broken_sources_open_at_even_money_instead_of_failing", async () => {
     const boom = async () => {
       throw new Error("down");
