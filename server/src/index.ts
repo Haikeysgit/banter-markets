@@ -4,6 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { buildApp } from "./app.js";
+import { Indexer } from "./chain/indexer.js";
+import { server as rpc } from "./chain/network.js";
+import { Hub } from "./stream/hub.js";
 import { invokeAs } from "./chain/invoke.js";
 import { loadOrCreateKeys, type Role } from "./chain/keys.js";
 import { loadConfig } from "./config.js";
@@ -16,9 +19,11 @@ const keys = config.keysJson
   : loadOrCreateKeys(join(config.dataDir, "keys.json"));
 const deployment = JSON.parse(readFileSync(config.deploymentsFile, "utf8"));
 
+const hub = new Hub();
 const app = buildApp({
   db,
   config,
+  hub,
   chain: {
     async mintTestUsd(to, amount) {
       try {
@@ -33,3 +38,7 @@ const app = buildApp({
   },
 });
 await app.listen({ port: config.port, host: "0.0.0.0" });
+
+// First boot reads from a day back; afterwards the stored cursor takes over.
+const startLedger = Number(process.env.INDEXER_START_LEDGER) || (await rpc.getLatestLedger()).sequence - 17_280;
+new Indexer({ db, hub, rpc, contractId: deployment.markets, startLedger, log: (m, e) => console.error(m, e) }).start();

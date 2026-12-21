@@ -93,7 +93,7 @@ export async function submitSponsored(
   signedAuth: string[],
   fn: xdr.HostFunction,
   caller: Caller,
-): Promise<{ hash: string }> {
+): Promise<{ hash: string; returnValue?: xdr.ScVal }> {
   if (!checkAllowlist(fn, deps.allow)) throw new SponsorRefused("this call is not sponsored");
   if (!deps.guard.take(caller)) throw new SponsorRefused("too many sponsored transactions, try again later");
   const client = deps.rpc ?? defaultRpc;
@@ -106,6 +106,6 @@ export async function submitSponsored(
   ready.sign(deps.sponsor);
   const sent = await client.sendTransaction(ready);
   if (sent.status === "ERROR") throw new Error("the network rejected the transaction");
-  await pollUntilIncluded(sent.hash, { rpc: client });
-  return { hash: sent.hash };
+  const done = await pollUntilIncluded(sent.hash, { rpc: client });
+  return { hash: sent.hash, returnValue: (done as rpc.Api.GetSuccessfulTransactionResponse).returnValue };
 }

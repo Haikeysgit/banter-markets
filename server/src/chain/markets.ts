@@ -1,0 +1,107 @@
+// Typed client for the markets contract. Everything else in the server sees domain types only:
+// Buffers, bigints and 'yes' | 'no', never XDR.
+import { Address, Keypair, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
+
+import { call, invokeAs } from "./invoke.js";
+import { buildTx, server as defaultRpc, simulateRead } from "./network.js";
+import { SponsorGuard, submitSponsored, type Allow, type Caller } from "./sponsor.js";
+
+export type Side = "yes" | "no";
+export type Outcome = "yes" | "no" | "void";
+
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+export const sideScVal = (s: Side) => xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(cap(s))]);
+export const outcomeScVal = (o: Outcome) => xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(cap(o))]);
+const bytes = (b: Buffer) => xdr.ScVal.scvBytes(b);
+const i128 = (v: bigint) => nativeToScVal(v, { type: "i128" });
+const u64 = (v: number) => nativeToScVal(BigInt(v), { type: "u64" });
+
+export function decodeI128(v: xdr.ScVal): bigint {
+  return BigInt(scValToNative(v));
+}
+
+export function decodePrice(v: xdr.ScVal): { yes: number; no: number } {
+  const [yes, no] = scValToNative(v) as [number, number];
+  return { yes: Number(yes), no: Number(no) };
+}
+
+export type ChainCtx = {
+  markets: string;
+  house: Keypair;
+  resolver: Keypair;
+  sponsor: Keypair;
+  allow: Allow;
+  guard: SponsorGuard;
+  rpc?: rpc.Server;
+};
+
+const read = (ctx: ChainCtx, fn: string, args: xdr.ScVal[]) => simulateRead(ctx.sponsor.publicKey(), call(ctx.markets, fn, args));
+
+export async function createMarketOnChain(
+  ctx: ChainCtx,
+  m: { onchainId: Buffer; closeTs: number; liquidity: bigint; p0Bps: number; metaHash: Buffer },
+): Promise<string> {
+  const sent = await invokeAs(ctx.house, ctx.markets, "create_market", [
+    bytes(m.onchainId),
+    u64(m.closeTs),
+    i128(m.liquidity),
+    nativeToScVal(m.p0Bps, { type: "u32" }),
+    bytes(m.metaHash),
+  ]);
+  return sent.hash;
+}
+
+export async function quote(ctx: ChainCtx, onchainId: Buffer, side: Side, amount: bigint): Promise<bigint> {
+  return decodeI128(await read(ctx, "quote", [bytes(onchainId), sideScVal(side), i128(amount)]));
+}
+
+export async function priceBps(ctx: ChainCtx, onchainId: Buffer): Promise<{ yes: number; no: number }> {
+  return decodePrice(await read(ctx, "price_bps", [bytes(onchainId)]));
+}
+
+/**
+ * Simulate a bet and return what the bettor must sign: the unsigned auth entries and the host
+ * function, both base64 XDR. The browser (passkey) or the demo wallet signs the entries.
+ */
+export async function prepareBuy(
+  ctx: ChainCtx,
+  p: { buyer: string; onchainId: Buffer; side: Side; amount: bigint; minShares: bigint },
+): Promise<{ authEntries: string[]; invocation: string }> {
+  const op = call(ctx.markets, "buy", [new Address(p.buyer).toScVal(), bytes(p.onchainId), sideScVal(p.side), i128(p.amount), i128(p.minShares)]);
+  const tx = await buildTx(ctx.sponsor.publicKey(), op);
+  const sim = await (ctx.rpc ?? defaultRpc).simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) throw new ContractCallError(sim.error);
+  const fn = (op as any).body.invokeHostFunctionOp.hostFunction as xdr.HostFunction;
+  return { authEntries: (sim.result?.auth ?? []).map((a) => a.toXDR("base64")), invocation: fn.toXDR("base64") };
+}
+
+/** Pay for and submit a signed bet. The shares returned are the locked payout. */
+export async function submitBuy(ctx: ChainCtx, signedAuth: string[], invocation: string, caller: Caller): Promise<{ hash: string; shares: bigint }> {
+  const fn = xdr.HostFunction.fromXDR(invocation, "base64");
+  const sent = await submitSponsored({ sponsor: ctx.sponsor, allow: ctx.allow, guard: ctx.guard, rpc: ctx.rpc }, signedAuth, fn, caller);
+  return { hash: sent.hash, shares: sent.returnValue ? decodeI128(sent.returnValue) : 0n };
+}
+
+export async function resolveOnChain(ctx: ChainCtx, onchainId: Buffer, outcome: Outcome, evidenceHash: Buffer): Promise<string> {
+  return (await invokeAs(ctx.resolver, ctx.markets, "resolve", [bytes(onchainId), outcomeScVal(outcome), bytes(evidenceHash)])).hash;
+}
+
+export async function payoutOnChain(ctx: ChainCtx, onchainId: Buffer, users: string[]): Promise<string> {
+  const list = xdr.ScVal.scvVec(users.map((u) => new Address(u).toScVal()));
+  return (await invokeAs(ctx.sponsor, ctx.markets, "payout", [bytes(onchainId), list])).hash;
+}
+
+export async function setCloseOnChain(ctx: ChainCtx, onchainId: Buffer, closeTs: number): Promise<string> {
+  return (await invokeAs(ctx.house, ctx.markets, "set_close", [bytes(onchainId), u64(closeTs)])).hash;
+}
+
+/** A contract call refused at simulation, with the contract's error code when it has one. */
+export class ContractCallError extends Error {
+  readonly code?: number;
+  constructor(raw: string) {
+    super(raw);
+    const m = /Error\(Contract, #(\d+)\)/.exec(raw);
+    this.code = m ? Number(m[1]) : undefined;
+  }
+}
+

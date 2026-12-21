@@ -116,6 +116,25 @@ export const bets = pgTable("bets", {
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 
+/** Written only by the chain indexer: one row per on-chain `paid` event (house included). */
+export const payouts = pgTable("payouts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  eventId: text("event_id").notNull().unique(),
+  marketId: uuid("market_id").notNull().references(() => markets.id),
+  userId: uuid("user_id").references(() => users.id),
+  address: text("address").notNull(),
+  amount: bigint("amount", { mode: "bigint" }).notNull(),
+  txHash: text("tx_hash").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+/** Where each chain reader stopped, so a restart resumes without gaps or repeats. */
+export const chainCursors = pgTable("chain_cursors", {
+  name: text("name").primaryKey(),
+  cursor: text("cursor").notNull(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
 export const fxRates = pgTable("fx_rates", {
   id: uuid("id").primaryKey().defaultRandom(),
   source: text("source").notNull(),
