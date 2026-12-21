@@ -93,7 +93,9 @@ describe("season markets drafted", () => {
 
   it("top_four_relegation_and_finish_above", async () => {
     expect(drafted(await draft("Spurs will finish top four")).question).toBe("Will Tottenham Hotspur finish in the Premier League top four?");
-    expect(drafted(await draft("Man United will get relegated")).question).toBe("Will Manchester United be relegated from the Premier League?");
+    const down = drafted(await draft("Man United will get relegated"));
+    expect(down.question).toBe("Will Manchester United be relegated from the Premier League?");
+    expect(down.ruleText).not.toMatch(/play-off/); // the Premier League has none
     const above = drafted(await draft("Arsenal will finish above Chelsea"));
     expect(above.question).toBe("Will Arsenal finish above Chelsea in the Premier League?");
     expect((above.subject as SeasonSubject).spec).toEqual({ kind: "season", league: "eng.1", outcome: "above", teamKey: "arsenal", otherKey: "chelsea" });

@@ -24,6 +24,9 @@ export type SeasonDeps = {
   cupRoundsLeft(teamKey: string): Promise<number>;
 };
 
+/** Leagues with a relegation play-off place above the automatic ones. */
+const PLAYOFF = new Set(["ger.1", "fra.1"]);
+
 export const DOMESTIC = ["eng.1", "esp.1", "ita.1", "ger.1", "fra.1"];
 
 const COMPETITIONS: [RegExp, string][] = [
@@ -134,7 +137,7 @@ export async function draftSeason(
         break;
       case "relegated":
         question = `Will ${me.name} be relegated from ${the}?`;
-        rule = `YES if ${me.name} finish in the bottom ${opts.relegation} (the automatic relegation places) of ${finalTable}; a relegation play-off place is not relegated. ${tail}`;
+        rule = `YES if ${me.name} finish in the bottom ${opts.relegation} (the automatic relegation places) of ${finalTable}${PLAYOFF.has(league) ? "; the relegation play-off place is not relegated" : ""}. ${tail}`;
         break;
       case "above":
         question = `Will ${me.name} finish above ${other!.name} in ${the}?`;
