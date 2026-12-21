@@ -2,7 +2,11 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 
 import type { Db } from "../db/client.js";
-import { HttpError, grantFaucet, lowerLimits, registerUser, userForToken, type Chain } from "./service.js";
+import { eq } from "drizzle-orm";
+
+import { users } from "../db/schema.js";
+import { HttpError, assertCanRegister, endSession, grantFaucet, lowerLimits, newSession, registerUser, userForToken, type Chain } from "./service.js";
+import { ChallengeStore, SignerSchema, verifyDemo, verifyPasskey } from "./signers.js";
 
 export const SESSION_COOKIE = "banter_session";
 
@@ -17,23 +21,28 @@ export async function requireUser(db: Db, req: FastifyRequest, now: Date) {
   return user;
 }
 
-export function accountRoutes(app: FastifyInstance, deps: { db: Db; chain: Chain; now: () => Date; secureCookies: boolean }) {
+export function accountRoutes(
+  app: FastifyInstance,
+  deps: { db: Db; chain: Chain; now: () => Date; secureCookies: boolean; site: { origin: string; rpId: string }; challenges: ChallengeStore },
+) {
   const { db, chain, now } = deps;
+  const setSession = (reply: FastifyReply, token: string) =>
+    reply.setCookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: deps.secureCookies, path: "/", maxAge: 30 * 24 * 60 * 60 });
 
-
+  /** Sign up: deploy a wallet controlled by the user's passkey (or demo key), then register. */
   app.post("/api/accounts/register", async (req, reply: FastifyReply) => {
-    const body = z
-      .object({ handle: z.string(), accountAddress: z.string(), signerKind: z.enum(["passkey", "demo"]) })
-      .safeParse(req.body);
-    if (!body.success) throw new HttpError(400, "Handle, account address and signer kind are required.");
-    const { user, token } = await registerUser(db, body.data, now());
-    reply.setCookie(SESSION_COOKIE, token, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: deps.secureCookies,
-      path: "/",
-      maxAge: 30 * 24 * 60 * 60,
-    });
+    const body = z.object({ handle: z.string(), signer: SignerSchema }).safeParse(req.body);
+    if (!body.success) throw new HttpError(400, "A handle and a valid passkey or demo key are required.");
+    const { handle, signer } = body.data;
+    // Check what we can before paying for a wallet.
+    await assertCanRegister(db, handle, signer.publicKey);
+    const accountAddress = await chain.createWallet(signer, { ip: req.ip });
+    const { user, token } = await registerUser(
+      db,
+      { handle, accountAddress, signerKind: signer.kind, signerPublicKey: signer.publicKey, credentialId: signer.kind === "passkey" ? signer.credentialId : undefined },
+      now(),
+    );
+    setSession(reply, token);
     // Sign-up includes the first $1,000 of test dollars (spec, Accounts). A faucet hiccup does
     // not undo the sign-up; the user can claim from Add money.
     let faucet: { hash?: string; error?: string } = {};
@@ -44,6 +53,39 @@ export function accountRoutes(app: FastifyInstance, deps: { db: Db; chain: Chain
     }
     reply.code(201);
     return { user: publicUser(user), faucet };
+  });
+
+  /** A one-time challenge to sign with the passkey or demo key. */
+  app.post("/api/accounts/challenge", async () => ({ challenge: deps.challenges.issue() }));
+
+  /** Sign back in by signing the challenge. Wrong, reused or expired proofs get 401. */
+  app.post("/api/accounts/login", async (req, reply: FastifyReply) => {
+    const body = z
+      .discriminatedUnion("kind", [
+        z.object({ kind: z.literal("passkey"), credentialId: z.string(), challenge: z.string(), authenticatorData: z.string(), clientDataJSON: z.string(), signature: z.string() }),
+        z.object({ kind: z.literal("demo"), publicKey: z.string(), challenge: z.string(), signature: z.string() }),
+      ])
+      .safeParse(req.body);
+    const denied = new HttpError(401, "That sign-in didn't check out. Try again.");
+    if (!body.success) throw denied;
+    const b = body.data;
+    if (!deps.challenges.consume(b.challenge)) throw denied;
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(b.kind === "passkey" ? eq(users.credentialId, b.credentialId) : eq(users.signerPublicKey, b.publicKey));
+    if (!user?.signerPublicKey) throw denied;
+    const ok = b.kind === "passkey" ? verifyPasskey(user.signerPublicKey, b.challenge, b, deps.site) : verifyDemo(user.signerPublicKey, b.challenge, b.signature);
+    if (!ok) throw denied;
+    setSession(reply, await newSession(db, user.id, now()));
+    return { user: publicUser(user) };
+  });
+
+  /** Log out: this device's session ends. The wallet and its money stay on-chain. */
+  app.post("/api/accounts/logout", async (req, reply: FastifyReply) => {
+    await endSession(db, req.cookies[SESSION_COOKIE]);
+    reply.clearCookie(SESSION_COOKIE, { path: "/" });
+    return reply.code(204).send();
   });
 
   app.post("/api/faucet", async (req) => grantFaucet(db, chain, (await requireUser(db, req, now())).id, now()));

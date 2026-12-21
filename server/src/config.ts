@@ -8,6 +8,8 @@ const Env = z.object({
   BANTER_DATA_DIR: z.string().default(".data"),
   BANTER_KEYS: z.string().min(1).optional(),
   DEPLOYMENTS_FILE: z.string().default("deployments/testnet.json"),
+  /** Where the web app is served; passkeys are bound to this site. */
+  WEB_ORIGIN: z.string().url().default("http://localhost:5173"),
 });
 
 export type Config = {
@@ -18,6 +20,9 @@ export type Config = {
   /** Operator keys as JSON (production). Locally they come from .data/keys.json. */
   keysJson?: string;
   deploymentsFile: string;
+  webOrigin: string;
+  /** WebAuthn relying party id: the web app's host name. */
+  rpId: string;
 };
 
 export function loadConfig(raw: Record<string, string | undefined> = process.env): Config {
@@ -34,5 +39,7 @@ export function loadConfig(raw: Record<string, string | undefined> = process.env
     dataDir: e.BANTER_DATA_DIR,
     keysJson: e.BANTER_KEYS,
     deploymentsFile: e.DEPLOYMENTS_FILE,
+    webOrigin: e.WEB_ORIGIN,
+    rpId: new URL(e.WEB_ORIGIN).hostname,
   };
 }

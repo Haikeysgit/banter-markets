@@ -36,6 +36,10 @@ export const users = pgTable("users", {
   displayName: text("display_name"),
   accountAddress: text("account_address").notNull().unique(),
   signerKind: signerKind("signer_kind").notNull(),
+  /** The wallet's signer, used to check sign-in: hex P-256 point (passkey) or Ed25519 key (demo). */
+  signerPublicKey: text("signer_public_key").unique(),
+  /** WebAuthn credential id (base64url) for passkey users. */
+  credentialId: text("credential_id").unique(),
   isDemo: boolean("is_demo").notNull().default(false),
   perBetLimit: bigint("per_bet_limit", { mode: "bigint" }).notNull().default(sql`5000000000`),
   dailyLimit: bigint("daily_limit", { mode: "bigint" }).notNull().default(sql`10000000000`),

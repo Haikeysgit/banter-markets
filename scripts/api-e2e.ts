@@ -10,7 +10,7 @@ import { call, invokeAs } from "../server/src/chain/invoke.js";
 import { loadOrCreateKeys } from "../server/src/chain/keys.js";
 import * as onchain from "../server/src/chain/markets.js";
 import { server as rpc, simulateRead } from "../server/src/chain/network.js";
-import { ACCOUNT_WASM_HASH, deploySmartAccount, signForAccount } from "../server/src/chain/smartAccount.js";
+import { ACCOUNT_WASM_HASH, deployWallet, signForAccount, walletSigner } from "../server/src/chain/smartAccount.js";
 import { SponsorGuard } from "../server/src/chain/sponsor.js";
 import { loadConfig } from "../server/src/config.js";
 import { createDb } from "../server/src/db/client.js";
@@ -34,6 +34,7 @@ const app = buildApp({
   hub,
   config: loadConfig({ NODE_ENV: "test" }),
   chain: {
+    createWallet: async (signer) => (await deployWallet(keys.sponsor, walletSigner(signer))).address,
     mintTestUsd: async (to, amount) => (await invokeAs(keys.issuer, dep.usdc, "mint", [new Address(to).toScVal(), nativeToScVal(amount, { type: "i128" })])).hash,
   },
   markets: {
@@ -52,11 +53,15 @@ const must = (res: { statusCode: number; body: string }, code: number, what: str
 };
 
 const owner = Keypair.random();
-const wallet = await deploySmartAccount(keys.sponsor, owner);
-step("wallet created (sponsor paid)", wallet.address);
-
-const reg = await app.inject({ method: "POST", url: "/api/accounts/register", payload: { handle: `e2e_${Date.now() % 100000}`, accountAddress: wallet.address, signerKind: "demo" } });
+// The server deploys the wallet for this signer (sponsor pays), as the web app's sign-up does.
+const reg = await app.inject({
+  method: "POST",
+  url: "/api/accounts/register",
+  payload: { handle: `e2e_${Date.now() % 100000}`, signer: { kind: "demo", publicKey: Buffer.from(owner.rawPublicKey()).toString("hex") } },
+});
 const user = must(reg, 201, "register");
+const wallet = { address: user.user.accountAddress as string };
+step("wallet created by the server (sponsor paid)", wallet.address);
 if (!user.faucet.hash) throw new Error(`faucet: ${user.faucet.error}`);
 const cookie = `banter_session=${reg.cookies.find((c) => c.name === "banter_session")!.value}`;
 step("signed up, $1,000 test dollars minted", user.faucet.hash);

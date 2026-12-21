@@ -8,6 +8,7 @@ import type { Db } from "./db/client.js";
 import { circleRoutes } from "./circles/routes.js";
 import { Hub } from "./stream/hub.js";
 import { streamRoutes } from "./stream/routes.js";
+import { ChallengeStore } from "./accounts/signers.js";
 import { fxRoutes } from "./fx/routes.js";
 import { marketRoutes } from "./markets/routes.js";
 import type { MarketsChain } from "./markets/service.js";
@@ -29,11 +30,19 @@ export function buildApp(deps: AppDeps) {
   });
 
   const hub = deps.hub ?? new Hub();
+  const challenges = new ChallengeStore(now);
   app.decorate("hub", hub);
 
   app.get("/api/health", async () => ({ ok: true }));
   app.register(async (scope) => {
-    accountRoutes(scope, { db: deps.db, chain: deps.chain, now, secureCookies: deps.config.env === "production" });
+    accountRoutes(scope, {
+      db: deps.db,
+      chain: deps.chain,
+      now,
+      secureCookies: deps.config.env === "production",
+      site: { origin: deps.config.webOrigin, rpId: deps.config.rpId },
+      challenges,
+    });
     circleRoutes(scope, { db: deps.db, hub, now, agent: deps.agent });
     streamRoutes(scope, { db: deps.db, hub, now });
     fxRoutes(scope, { db: deps.db, now });

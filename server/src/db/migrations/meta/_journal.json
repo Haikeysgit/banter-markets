@@ -50,6 +50,13 @@
       "when": 1797848290224,
       "tag": "0006_bitter_nomad",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797851264395,
+      "tag": "0007_public_korg",
+      "breakpoints": true
     }
   ]
 }

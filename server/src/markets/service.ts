@@ -130,6 +130,52 @@ export async function openMarket(db: Db, chain: MarketsChain, hub: Hub, user: Us
   return view(opened.m);
 }
 
+/**
+ * Everything a market card shows, from the database the indexer keeps: live odds (the last bet's
+ * price, or the opening price), the pot, who's in, and the viewer's own position with its locked
+ * payout ("You: NO $10.00 · pays $26.32").
+ */
+async function card(db: Db, m: Market, viewerId: string) {
+  const rows = await db
+    .select({ userId: bets.userId, handle: users.handle, side: bets.side, amount: bets.amount, shares: bets.shares, yesBpsAfter: bets.yesBpsAfter, at: bets.createdAt })
+    .from(bets)
+    .innerJoin(users, eq(users.id, bets.userId))
+    .where(eq(bets.marketId, m.id))
+    .orderBy(bets.createdAt);
+  const pot = rows.reduce((s, r) => s + r.amount, 0n);
+  const totals = new Map<string, { handle: string; side: Side; amount: bigint }>();
+  for (const r of rows) {
+    const k = `${r.userId}:${r.side}`;
+    const cur = totals.get(k);
+    totals.set(k, { handle: r.handle, side: r.side, amount: (cur?.amount ?? 0n) + r.amount });
+  }
+  const whoIsIn = [...totals.values()].sort((a, b) => (b.amount > a.amount ? 1 : b.amount < a.amount ? -1 : a.handle.localeCompare(b.handle)));
+  const side = (s: Side) => {
+    const mine = rows.filter((r) => r.userId === viewerId && r.side === s);
+    return { paidIn: mine.reduce((t, r) => t + r.amount, 0n).toString(), payout: mine.reduce((t, r) => t + r.shares, 0n).toString() };
+  };
+  return {
+    ...view(m),
+    yesBps: rows.length ? rows[rows.length - 1].yesBpsAfter : m.p0Bps,
+    pot: pot.toString(),
+    whoIsIn: whoIsIn.map((w) => ({ handle: w.handle, side: w.side, amount: w.amount.toString() })),
+    mine: { yes: side("yes"), no: side("no") },
+  };
+}
+
+/** A circle's markets for its chat and list, newest first (drafts, live and settled). */
+export async function circleMarkets(db: Db, user: User, circleId: string) {
+  if (!(await isMember(db, user.id, circleId))) throw new HttpError(403, "You're not in this circle.");
+  const ms = await db.select().from(markets).where(eq(markets.circleId, circleId)).orderBy(desc(markets.createdAt)).limit(50);
+  return Promise.all(ms.map((m) => card(db, m, user.id)));
+}
+
+export async function marketDetail(db: Db, user: User, id: string) {
+  const m = await loadMarket(db, id);
+  await requireAccess(db, user, m);
+  return card(db, m, user.id);
+}
+
 /** "Not now" on a draft card: BanterAI drops the conversation. The draft stays, unopened. */
 export async function dismissDraft(db: Db, user: User, id: string) {
   const m = await loadMarket(db, id);

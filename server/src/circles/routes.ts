@@ -6,7 +6,7 @@ import { HttpError } from "../accounts/service.js";
 import type { Db } from "../db/client.js";
 import type { AgentHook } from "../app.js";
 import type { Hub } from "../stream/hub.js";
-import { createCircle, joinCircle, listMessages, myCircles, postMessage, removeMember } from "./service.js";
+import { createCircle, joinCircle, leaveCircle, listMembers, listMessages, myCircles, postMessage, removeMember } from "./service.js";
 
 export function circleRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now: () => Date; agent?: AgentHook }) {
   const { db, hub, now } = deps;
@@ -32,6 +32,13 @@ export function circleRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now
   app.delete<{ Params: { id: string; userId: string } }>("/api/circles/:id/members/:userId", async (req, reply) => {
     await removeMember(db, (await user(req)).id, req.params.id, req.params.userId);
     reply.code(204);
+  });
+
+  app.get<{ Params: { id: string } }>("/api/circles/:id/members", async (req) => ({ members: await listMembers(db, (await user(req)).id, req.params.id) }));
+
+  app.post<{ Params: { id: string } }>("/api/circles/:id/leave", async (req, reply) => {
+    await leaveCircle(db, (await user(req)).id, req.params.id);
+    return reply.code(204).send();
   });
 
   app.get<{ Params: { id: string }; Querystring: { before?: string; limit?: string } }>("/api/circles/:id/messages", async (req) => {

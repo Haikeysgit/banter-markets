@@ -51,6 +51,32 @@ export async function removeMember(db: Db, actorId: string, circleId: string, us
   await db.delete(circleMembers).where(and(eq(circleMembers.circleId, circleId), eq(circleMembers.userId, userId)));
 }
 
+/** Everyone in the circle, oldest member first (the group info screen). Members only. */
+export async function listMembers(db: Db, userId: string, circleId: string) {
+  await requireMember(db, userId, circleId);
+  const rows = await db
+    .select({ id: users.id, handle: users.handle, displayName: users.displayName, role: circleMembers.role, joinedAt: circleMembers.joinedAt })
+    .from(circleMembers)
+    .innerJoin(users, eq(users.id, circleMembers.userId))
+    .where(eq(circleMembers.circleId, circleId))
+    .orderBy(circleMembers.joinedAt, users.handle);
+  return rows.map((r) => ({ ...r, joinedAt: r.joinedAt.toISOString() }));
+}
+
+/** Leave a circle. An owner who leaves hands the circle to the longest-standing member. */
+export async function leaveCircle(db: Db, userId: string, circleId: string) {
+  await requireMember(db, userId, circleId);
+  await db.transaction(async (tx) => {
+    const [circle] = await tx.select().from(circles).where(eq(circles.id, circleId)).for("update");
+    await tx.delete(circleMembers).where(and(eq(circleMembers.circleId, circleId), eq(circleMembers.userId, userId)));
+    if (circle.ownerId !== userId) return;
+    const [next] = await tx.select().from(circleMembers).where(eq(circleMembers.circleId, circleId)).orderBy(circleMembers.joinedAt).limit(1);
+    if (!next) return; // last one out: the circle stays, empty
+    await tx.update(circleMembers).set({ role: "owner" }).where(and(eq(circleMembers.circleId, circleId), eq(circleMembers.userId, next.userId)));
+    await tx.update(circles).set({ ownerId: next.userId }).where(eq(circles.id, circleId));
+  });
+}
+
 export async function isMember(db: Db, userId: string, circleId: string): Promise<boolean> {
   if (!/^[0-9a-f-]{36}$/i.test(circleId)) return false;
   const [row] = await db

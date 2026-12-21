@@ -86,6 +86,31 @@ describe("circles", () => {
     expect(seen[0].data).toMatchObject({ body: "Saka scores Saturday", kind: "text", author: { handle: "tunde" } });
   });
 
+  it("members_list_is_for_members_only", async () => {
+    const { app, owner, circle } = await makeCircle();
+    const ada = await register(app, "ada", addr());
+    await app.inject({ method: "POST", url: "/api/circles/join", headers: { cookie: ada.cookie }, payload: { inviteCode: circle.inviteCode } });
+    const res = await app.inject({ method: "GET", url: `/api/circles/${circle.id}/members`, headers: { cookie: ada.cookie } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().members.map((m: any) => [m.handle, m.role])).toEqual([["tunde", "owner"], ["ada", "member"]]);
+    const stranger = await register(app, "stranger", addr());
+    expect((await app.inject({ method: "GET", url: `/api/circles/${circle.id}/members`, headers: { cookie: stranger.cookie } })).statusCode).toBe(403);
+    expect(owner.cookie).not.toBe("");
+  });
+
+  it("leaving_hands_ownership_to_the_longest_member", async () => {
+    const { app, owner, circle } = await makeCircle();
+    const ada = await register(app, "ada", addr());
+    await app.inject({ method: "POST", url: "/api/circles/join", headers: { cookie: ada.cookie }, payload: { inviteCode: circle.inviteCode } });
+    expect((await app.inject({ method: "POST", url: `/api/circles/${circle.id}/leave`, headers: { cookie: owner.cookie } })).statusCode).toBe(204);
+    const res = await app.inject({ method: "GET", url: `/api/circles/${circle.id}/members`, headers: { cookie: ada.cookie } });
+    expect(res.json().members.map((m: any) => [m.handle, m.role])).toEqual([["ada", "owner"]]);
+    // Gone means gone: no reading the chat afterwards.
+    expect((await app.inject({ method: "GET", url: `/api/circles/${circle.id}/messages`, headers: { cookie: owner.cookie } })).statusCode).toBe(403);
+    // Leaving twice is a clear error, not a crash.
+    expect((await app.inject({ method: "POST", url: `/api/circles/${circle.id}/leave`, headers: { cookie: owner.cookie } })).statusCode).toBe(403);
+  });
+
   it("posting_a_message_hands_it_to_banterai", async () => {
     const heard: unknown[] = [];
     t = await testApp({ agent: { onMessage: async (m) => void heard.push(m) } });

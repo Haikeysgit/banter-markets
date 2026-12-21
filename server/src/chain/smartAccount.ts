@@ -34,6 +34,33 @@ export function externalSigner(pubkey: Uint8Array): xdr.ScVal {
   ]);
 }
 
+/** Testnet WebAuthn (passkey, P-256) verifier from OpenZeppelin stellar-accounts, as deployed for smart-account-kit. */
+export const WEBAUTHN_VERIFIER = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
+
+/**
+ * A user's signer as the smart account stores it: External(verifier, key data). Passkey key data
+ * is the 65-byte public key followed by the credential id bytes (smart-account-kit's layout).
+ */
+export function walletSigner(s: { kind: "passkey"; publicKey: string; credentialId: string } | { kind: "demo"; publicKey: string }): xdr.ScVal {
+  const pub = Buffer.from(s.publicKey, "hex");
+  const [verifier, keyData] = s.kind === "passkey" ? [WEBAUTHN_VERIFIER, Buffer.concat([pub, Buffer.from(s.credentialId, "base64url")])] : [ED25519_VERIFIER, pub];
+  return xdr.ScVal.scvVec([sym("External"), new Address(verifier).toScVal(), xdr.ScVal.scvBytes(keyData)]);
+}
+
+/** Deploy a smart account whose only signer is `signer`. `payer` (the sponsor) pays the fee. */
+export async function deployWallet(payer: Keypair, signer: xdr.ScVal): Promise<{ address: string; hash: string }> {
+  const sent = await submitOp(
+    payer,
+    Operation.createCustomContract({
+      address: new Address(payer.publicKey()),
+      wasmHash: Buffer.from(ACCOUNT_WASM_HASH, "hex"),
+      salt: randomBytes(32),
+      constructorArgs: [xdr.ScVal.scvVec([signer]), xdr.ScVal.scvMap([])],
+    }),
+  );
+  return { address: Address.fromScVal(sent.result.returnValue!).toString(), hash: sent.hash };
+}
+
 /** Deploy a smart account whose only signer is `owner`'s Ed25519 key. `payer` pays the fee. */
 export async function deploySmartAccount(payer: Keypair, owner: Keypair): Promise<{ address: string; hash: string }> {
   const sent = await submitOp(

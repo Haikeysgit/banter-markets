@@ -10,11 +10,12 @@ import { Hub } from "./stream/hub.js";
 import { call } from "./chain/invoke.js";
 import * as onchain from "./chain/markets.js";
 import { simulateRead } from "./chain/network.js";
-import { ACCOUNT_WASM_HASH } from "./chain/smartAccount.js";
+import { ACCOUNT_WASM_HASH, deployWallet, walletSigner } from "./chain/smartAccount.js";
 import { SponsorGuard } from "./chain/sponsor.js";
 import { scValToNative } from "@stellar/stellar-sdk";
 import { invokeAs } from "./chain/invoke.js";
 import { loadOrCreateKeys, type Role } from "./chain/keys.js";
+import { HttpError } from "./accounts/service.js";
 import { loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
 import { EspnProvider } from "./football/espn.js";
@@ -85,6 +86,11 @@ const app = buildApp({
     balanceOf: async (address) => BigInt(scValToNative(await simulateRead(keys.sponsor.publicKey(), call(deployment.usdc, "balance", [new Address(address).toScVal()])))),
   },
   chain: {
+    async createWallet(signer, caller) {
+      // Wallet creation is sponsored, so it shares the sponsor's per-IP budget.
+      if (!ctx.guard.take({ ip: caller?.ip ?? "unknown" })) throw new HttpError(429, "Too many new wallets from here. Try again in an hour.");
+      return (await deployWallet(keys.sponsor, walletSigner(signer))).address;
+    },
     async mintTestUsd(to, amount) {
       try {
         const sent = await invokeAs(keys.issuer, deployment.usdc, "mint", [new Address(to).toScVal(), nativeToScVal(amount, { type: "i128" })]);

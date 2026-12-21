@@ -5,6 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import type { Db } from "../db/client.js";
 import { faucetGrants, sessions, users } from "../db/schema.js";
+import type { SignerInput } from "./signers.js";
 
 export const FAUCET_AMOUNT = 1_000n * 10_000_000n; // $1,000 test USD
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -16,14 +17,30 @@ export class HttpError extends Error {
   }
 }
 
-export type Chain = { mintTestUsd(to: string, amount: bigint): Promise<string> };
+export type Chain = {
+  mintTestUsd(to: string, amount: bigint): Promise<string>;
+  /** Deploy a smart account controlled by this signer; the sponsor pays. Returns its C… address. */
+  createWallet(signer: SignerInput, caller?: { ip?: string }): Promise<string>;
+};
 
 const HANDLE = /^[a-z0-9_]{3,20}$/;
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
+/** Refuse early, before a wallet is paid for: bad or taken handle, or a signer already in use. */
+export async function assertCanRegister(db: Db, rawHandle: string, signerPublicKey: string) {
+  const handle = rawHandle.trim().toLowerCase();
+  if (!HANDLE.test(handle)) throw new HttpError(400, "Handles are 3 to 20 letters, numbers or underscores.");
+  const taken = await db
+    .select({ handle: users.handle })
+    .from(users)
+    .where(sql`${users.handle} = ${handle} or ${users.signerPublicKey} = ${signerPublicKey}`);
+  if (taken.some((t) => t.handle === handle)) throw new HttpError(409, "That handle is taken.");
+  if (taken.length) throw new HttpError(409, "That key already has an account. Sign in instead.");
+}
+
 export async function registerUser(
   db: Db,
-  input: { handle: string; accountAddress: string; signerKind: "passkey" | "demo"; isDemo?: boolean },
+  input: { handle: string; accountAddress: string; signerKind: "passkey" | "demo"; isDemo?: boolean; signerPublicKey?: string; credentialId?: string },
   now: Date,
 ) {
   const handle = input.handle.trim().toLowerCase();
@@ -37,11 +54,28 @@ export async function registerUser(
   if (taken.length) throw new HttpError(409, "That account is already registered.");
   const [user] = await db
     .insert(users)
-    .values({ handle, displayName: input.handle.trim(), accountAddress: input.accountAddress, signerKind: input.signerKind, isDemo: input.isDemo ?? false })
+    .values({
+      handle,
+      displayName: input.handle.trim(),
+      accountAddress: input.accountAddress,
+      signerKind: input.signerKind,
+      isDemo: input.isDemo ?? false,
+      signerPublicKey: input.signerPublicKey,
+      credentialId: input.credentialId,
+    })
     .returning();
+  return { user, token: await newSession(db, user.id, now) };
+}
+
+/** A fresh 30-day session; returns the token for the cookie (only its hash is stored). */
+export async function newSession(db: Db, userId: string, now: Date): Promise<string> {
   const token = randomBytes(32).toString("base64url");
-  await db.insert(sessions).values({ tokenHash: hashToken(token), userId: user.id, expiresAt: new Date(now.getTime() + SESSION_MS) });
-  return { user, token };
+  await db.insert(sessions).values({ tokenHash: hashToken(token), userId, expiresAt: new Date(now.getTime() + SESSION_MS) });
+  return token;
+}
+
+export async function endSession(db: Db, token: string | undefined) {
+  if (token) await db.delete(sessions).where(eq(sessions.tokenHash, hashToken(token)));
 }
 
 export async function userForToken(db: Db, token: string | undefined, now: Date) {

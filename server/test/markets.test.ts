@@ -6,10 +6,10 @@ import { buildApp } from "../src/app.js";
 import { ContractCallError } from "../src/chain/errors.js";
 import { loadConfig } from "../src/config.js";
 import { createDb } from "../src/db/client.js";
-import { agentState } from "../src/db/schema.js";
+import { agentState, bets } from "../src/db/schema.js";
 import { insertDraft } from "../src/markets/service.js";
 import type { MarketsChain } from "../src/markets/service.js";
-import { register } from "./helpers.js";
+import { register, testChain } from "./helpers.js";
 
 const USD = 10_000_000n;
 const addr = () => StrKey.encodeContract(randomBytes(32));
@@ -53,7 +53,7 @@ async function harness() {
   const app = buildApp({
     db,
     config: loadConfig({ NODE_ENV: "test" }),
-    chain: { mintTestUsd: async () => "mint" },
+    chain: testChain(),
     markets: chain,
     now: () => clock.now,
   });
@@ -134,6 +134,46 @@ describe("markets", () => {
     expect(await h.db.select().from(agentState)).toHaveLength(1);
     expect((await post(h, `/api/markets/${h.draft.id}/dismiss`, h.tunde.cookie)).statusCode).toBe(204);
     expect(await h.db.select().from(agentState)).toHaveLength(0);
+  });
+
+  it("circle_markets_show_odds_pot_who_is_in_and_my_position", async () => {
+    h = await harness();
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    const ada = await register(h.app, "ada", addr());
+    await post(h, "/api/circles/join", ada.cookie, { inviteCode: h.circle.inviteCode });
+    const me = async (cookie: string) => (await h!.app.inject({ method: "GET", url: "/api/me", headers: { cookie } })).json().user;
+    const [tundeId, adaId] = [(await me(h.tunde.cookie)).id, (await me(ada.cookie)).id];
+    await h.db.insert(bets).values([
+      { marketId: h.draft.id, userId: tundeId, side: "no", amount: 10n * USD, shares: 2632n * USD / 100n, yesBpsAfter: 5400, txHash: "b1" },
+      { marketId: h.draft.id, userId: adaId, side: "yes", amount: 40n * USD, shares: 74n * USD, yesBpsAfter: 6200, txHash: "b2" },
+    ]);
+    const res = await h.app.inject({ method: "GET", url: `/api/circles/${h.circle.id}/markets`, headers: { cookie: h.tunde.cookie } });
+    expect(res.statusCode).toBe(200);
+    const [card] = res.json().markets;
+    expect(card).toMatchObject({ id: h.draft.id, status: "open", yesBps: 6200, pot: String(50n * USD), ruleText: expect.stringContaining("90 minutes") });
+    expect(card.whoIsIn).toEqual([
+      { handle: "ada", side: "yes", amount: String(40n * USD) },
+      { handle: "tunde", side: "no", amount: String(10n * USD) },
+    ]);
+    // "You: NO $10.00 · pays $26.32"
+    expect(card.mine).toEqual({ yes: { paidIn: "0", payout: "0" }, no: { paidIn: String(10n * USD), payout: String(2632n * USD / 100n) } });
+    const single = await h.app.inject({ method: "GET", url: `/api/markets/${h.draft.id}`, headers: { cookie: ada.cookie } });
+    expect(single.json().market).toMatchObject({ id: h.draft.id, yesBps: 6200, mine: { yes: { payout: String(74n * USD) } } });
+    const stranger = await register(h.app, "stranger", addr());
+    expect((await h.app.inject({ method: "GET", url: `/api/markets/${h.draft.id}`, headers: { cookie: stranger.cookie } })).statusCode).toBe(403);
+  });
+
+  it("odds_start_at_the_opening_price_before_any_bet", async () => {
+    h = await harness();
+    const res = await h.app.inject({ method: "GET", url: `/api/circles/${h.circle.id}/markets`, headers: { cookie: h.tunde.cookie } });
+    expect(res.json().markets[0]).toMatchObject({ status: "draft", yesBps: 5000, pot: "0", whoIsIn: [] });
+  });
+
+  it("balance_comes_from_the_chain", async () => {
+    h = await harness();
+    h.state.balance = 734n * USD;
+    const res = await h.app.inject({ method: "GET", url: "/api/me/balance", headers: { cookie: h.tunde.cookie } });
+    expect(res.json()).toEqual({ balance: String(734n * USD) });
   });
 
   it("prepare_rejects_amount_above_user_limit", async () => {
