@@ -95,6 +95,14 @@ describe("extra time", () => {
     expect(f.score90).toBeUndefined();
   });
 
+  it("delayed_kickoff_is_not_postponed", async () => {
+    // A late start still gets played: it must never void markets the way a postponement does.
+    const delayed = { ...comp, status: { type: { name: "STATUS_DELAYED" } } };
+    const p = new EspnProvider(async (url) => (url.includes("/scoreboard") ? { events: [{ id: "1", date: comp.date, competitions: [delayed] }] } : undefined), ["eng.1"]);
+    const [f] = await p.getFixtures(new Date("2026-12-16T00:00:00Z"), new Date("2026-12-16T23:59:59Z"));
+    expect(f.status).toBe("scheduled");
+  });
+
   it("events_keep_their_period", async () => {
     const m = (await cup.getMatchStats("eng.1:1"))!;
     expect(m.events!.map((e) => [e.minute, e.period, e.playerName])).toEqual([[30, 1, "Bukayo Saka"], [80, 2, "Cole Palmer"], [105, 3, "Kai Havertz"]]);

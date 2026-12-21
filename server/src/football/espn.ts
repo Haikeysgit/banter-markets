@@ -7,7 +7,9 @@ const BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer";
 const DAY_MS = 86_400_000;
 
 function status(name: string): FixtureStatus {
-  if (/POSTPONED|DELAYED/.test(name)) return "postponed";
+  // A delayed kickoff still gets played, so only a real postponement voids markets.
+  if (/POSTPONED/.test(name)) return "postponed";
+  if (/DELAYED/.test(name)) return "scheduled";
   if (/ABANDONED|CANCELED|CANCELLED|SUSPENDED/.test(name)) return "abandoned";
   if (/FULL_TIME|FINAL|END_OF/.test(name)) return "finished";
   if (/SCHEDULED/.test(name)) return "scheduled";

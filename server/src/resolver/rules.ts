@@ -9,6 +9,7 @@
 // - Anything the data can't answer for sure is UNKNOWN, never a guess: unfinished matches, a stat
 //   the source doesn't carry, a player name that doesn't match exactly one player, events that
 //   don't add up to the final score.
+import type { SourceId, Stat } from "../football/leagues.js";
 import { normalize } from "../football/names.js";
 import type { Fixture, MatchEvent, MatchStats, PlayerStat, TeamStat } from "../football/types.js";
 
@@ -41,6 +42,43 @@ export type MarketSpec =
   | { kind: "first_scorer"; player: PlayerRef }
   /** A goal by either team before this minute of the match clock (stoppage counts at 45 or 90). */
   | { kind: "goal_before"; minute: number };
+
+/** What a market row stores in `subject`: which match, and the claim about it. */
+export type MarketSubject = {
+  fixture: { key: string; league: string; providerIds: Partial<Record<SourceId, string>>; kickoffUtc: string };
+  spec: MarketSpec;
+};
+
+/** The stat a claim settles on, which decides its sources (leagues.ts `sourcesFor`). */
+export function statFor(spec: MarketSpec): Stat {
+  switch (spec.kind) {
+    case "team_win":
+    case "draw":
+    case "scoreline":
+    case "total_goals":
+    case "both_teams_score":
+    case "clean_sheet":
+      return "scoreline";
+    case "half_time":
+      return "half_time";
+    case "first_scorer":
+      return "first_scorer";
+    case "goal_before":
+      return "goal_before_minute";
+    case "player_starts":
+      return "starts";
+    case "team_stat":
+      return spec.stat;
+    case "player_stat":
+      return PLAYER_STAT[spec.stat];
+  }
+}
+
+const PLAYER_STAT: Record<PlayerStatName, Stat> = {
+  goals: "goals", assists: "assists", booked: "yellow", yellow: "yellow", red: "red", own_goals: "own_goals",
+  shots: "shots", shots_on_target: "shots_on_target", fouls: "fouls", fouls_won: "fouls_won", offsides: "offsides",
+  saves: "saves", minutes: "minutes",
+};
 
 const TEAM_FIELD: Record<TeamStatName, keyof TeamStat> = {
   corners: "corners", shots: "shots", shots_on_target: "shotsOnTarget", fouls: "fouls", offsides: "offsides",

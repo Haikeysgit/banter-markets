@@ -4,6 +4,9 @@ export const ContractError = {
   Closed: 8,
   OverMaxBet: 9,
   Slippage: 10,
+  TooEarly: 11,
+  AlreadyResolved: 12,
+  NotResolved: 14,
 } as const;
 
 /** A contract call refused at simulation, with the contract's error code when it has one. */

@@ -17,6 +17,11 @@ import { invokeAs } from "./chain/invoke.js";
 import { loadOrCreateKeys, type Role } from "./chain/keys.js";
 import { loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
+import { EspnProvider } from "./football/espn.js";
+import { FplProvider } from "./football/fpl.js";
+import { RateLimiter, liveFetch } from "./football/http.js";
+import { WATCH_EVERY_MS, watchFixtures } from "./resolver/fixtureWatch.js";
+import { Resolver, type ResolverDeps } from "./resolver/worker.js";
 
 const config = loadConfig();
 const { db } = await createDb({ url: config.databaseUrl, dir: join(config.dataDir, "pglite") });
@@ -64,3 +69,34 @@ await app.listen({ port: config.port, host: "0.0.0.0" });
 // First boot reads from a day back; afterwards the stored cursor takes over.
 const startLedger = Number(process.env.INDEXER_START_LEDGER) || (await rpc.getLatestLedger()).sequence - 17_280;
 new Indexer({ db, hub, rpc, contractId: deployment.markets, startLedger, log: (m, e) => console.error(m, e) }).start();
+
+// Settle closed markets and pay out (every minute), and watch open markets' kickoffs (every 10).
+// One request a second per source at most: these are free, unofficial APIs.
+const resolverDeps: ResolverDeps = {
+  db,
+  chain: {
+    resolve: (id, outcome, hash) => onchain.resolveOnChain(ctx, id, outcome, hash),
+    payout: (id, list) => onchain.payoutOnChain(ctx, id, list),
+    setClose: (id, ts) => onchain.setCloseOnChain(ctx, id, ts),
+  },
+  providers: {
+    espn: new EspnProvider(liveFetch(new RateLimiter(1, 5))),
+    fpl: new FplProvider(liveFetch(new RateLimiter(1, 5))),
+  },
+  houseAddress: deployment.house, // the address the contract pays the house at
+  now: () => new Date(),
+};
+const resolver = new Resolver(resolverDeps);
+resolver.start();
+let watching = false;
+setInterval(async () => {
+  if (watching) return;
+  watching = true;
+  try {
+    await watchFixtures(resolverDeps);
+  } catch (e) {
+    console.error("fixture watch failed", e);
+  } finally {
+    watching = false;
+  }
+}, WATCH_EVERY_MS);

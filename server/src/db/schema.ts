@@ -86,6 +86,10 @@ export const markets = pgTable("markets", {
   p0Bps: integer("p0_bps").notNull(),
   metaHash: bytea("meta_hash").notNull(),
   evidence: jsonb("evidence"),
+  /** When the resolver last asked the sources (it asks again 15 minutes later). */
+  resolverCheckedAt: ts("resolver_checked_at"),
+  /** When every bettor and the house had been sent their payout or refund. */
+  paidOutAt: ts("paid_out_at"),
   createdTx: text("created_tx"),
   resolvedTx: text("resolved_tx"),
   createdAt: ts("created_at").notNull().defaultNow(),
