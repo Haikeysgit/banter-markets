@@ -10,12 +10,13 @@
 //   the source doesn't carry, a player name that doesn't match exactly one player, events that
 //   don't add up to the final score.
 import type { SourceId, Stat } from "../football/leagues.js";
-import { normalize } from "../football/names.js";
+import { matchPlayer, normalize } from "../football/names.js";
 import type { Fixture, MatchEvent, MatchStats, PlayerStat, TeamStat } from "../football/types.js";
 
 export type Outcome = "yes" | "no" | "void" | "unknown";
 export type Op = "gte" | "eq" | "lte";
-export type PlayerRef = { name: string; teamKey: string };
+/** A player as the market names him; aliases are other sources' spellings of the same man. */
+export type PlayerRef = { name: string; teamKey: string; aliases?: string[] };
 
 export type TeamStatName =
   | "corners" | "shots" | "shots_on_target" | "fouls" | "offsides" | "yellow" | "red"
@@ -108,7 +109,8 @@ function compare(v: number | null | undefined, op: Op, n: number): Outcome {
 
 const isGoal = (e: MatchEvent) => e.type === "goal" || e.type === "penalty_goal" || e.type === "own_goal";
 const half = (e: MatchEvent) => e.period ?? (e.minute <= 45 ? 1 : 2);
-const samePlayer = (name: string | undefined, ref: PlayerRef) => !!name && normalize(name) === normalize(ref.name);
+/** Events name players the way their own source's roster does. */
+const samePlayer = (name: string | undefined, p: PlayerStat) => !!name && normalize(name) === normalize(p.name);
 
 /**
  * Regulation-time goals in match order, or undefined when the events can't be trusted: no events,
@@ -124,17 +126,18 @@ function regulationGoals(f: Fixture, data: MatchStats, score: { home: number; aw
   return reg.map((e, i) => ({ e, i })).sort((a, b) => half(a.e) - half(b.e) || a.e.minute - b.e.minute || a.i - b.i).map((x) => x.e);
 }
 
-/** The one player on that team with that name, or undefined if none or several match. */
+/** The one player on that team the name means (any source's spelling), or undefined. */
 function findPlayer(data: MatchStats, ref: PlayerRef): PlayerStat | undefined {
-  const hits = data.players.filter((p) => p.teamKey === ref.teamKey && samePlayer(p.name, ref));
-  return hits.length === 1 ? hits[0] : undefined;
+  const team = data.players.filter((p) => p.teamKey === ref.teamKey);
+  const i = matchPlayer(team, ref);
+  return i === undefined ? undefined : team[i];
 }
 
 function playerStat(spec: Extract<MarketSpec, { kind: "player_stat" }>, f: Fixture, data: MatchStats, p: PlayerStat): Outcome {
   if (f.wentToExtraTime) {
     const types = SPLITTABLE[spec.stat];
     if (!types || !data.events || data.events.some((e) => e.period === undefined)) return "unknown";
-    const mine = data.events.filter((e) => e.period! <= 2 && types.includes(e.type) && e.teamKey === p.teamKey && samePlayer(e.playerName, spec.player));
+    const mine = data.events.filter((e) => e.period! <= 2 && types.includes(e.type) && e.teamKey === p.teamKey && samePlayer(e.playerName, p));
     return compare(spec.stat === "booked" ? Math.min(mine.length, 1) : mine.length, spec.op, spec.n);
   }
   if (spec.stat === "booked") return compare(p.yellow + p.red > 0 ? 1 : 0, spec.op, spec.n);
@@ -215,7 +218,7 @@ export function settle(spec: MarketSpec, f: Fixture, data: MatchStats | null): O
       const reg = regulationGoals(f, data, f.score90);
       if (!reg) return "unknown";
       const first = reg.find((e) => e.type !== "own_goal");
-      return yesNo(!!first && first.teamKey === p.teamKey && samePlayer(first.playerName, spec.player));
+      return yesNo(!!first && first.teamKey === p.teamKey && samePlayer(first.playerName, p));
     }
   }
 }

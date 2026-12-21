@@ -23,6 +23,8 @@ export type Fixture = {
 export type PlayerStat = {
   playerKey: string;
   name: string;
+  /** The name the source shows on screen when it differs from the full name (FPL "web_name"). */
+  shortName?: string;
   teamKey: string;
   started: boolean | null;
   played: boolean;

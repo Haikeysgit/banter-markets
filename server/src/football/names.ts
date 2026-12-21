@@ -82,3 +82,33 @@ export function findTeams(query: string, extra: { key: string; name: string }[] 
   for (const t of extra) if (!out.has(t.key)) consider(t.key, t.name, [t.name]);
   return [...out.values()];
 }
+
+/**
+ * Which of a team's players is the one we mean, across sources that spell names differently
+ * (ESPN "Bruno Fernandes", FPL "Bruno Borges Fernandes"; ESPN "Rayan", FPL short name "Rayan").
+ * Pass one team's players. Tries the strictest rule first; a rule that fits two players stops
+ * the search, so an ambiguous name is never guessed. Returns the index, or undefined.
+ */
+export function matchPlayer(players: { name: string; shortName?: string }[], want: { name: string; aliases?: string[] }): number | undefined {
+  const wanted = [want.name, ...(want.aliases ?? [])].map(normalize).filter(Boolean);
+  const tokens = (s: string) => s.split(" ");
+  const within = (a: string, b: string) => tokens(a).every((t) => tokens(b).includes(t));
+  const rules: ((full: string, short: string) => boolean)[] = [
+    // Same name, or the source's short name.
+    (full, short) => wanted.some((w) => w === full || (!!short && w === short)),
+    // Same letters, spaced differently ("Jay Da Silva" / "Jay Dasilva").
+    (full) => wanted.some((w) => w.replace(/ /g, "") === full.replace(/ /g, "")),
+    // Every word of one name appears in the other.
+    (full) => wanted.some((w) => within(w, full) || within(full, w)),
+    // Short name is the surname, and the first names start the same ("Djordje" / "Đorđe").
+    (full, short) => !!short && wanted.some((w) => tokens(w).at(-1) === short && w[0] === full[0]),
+    // Short name is one of the words ("Fatawu Issahaku" / short "Fatawu"; "Chema Andrés" / "Andrés").
+    (_full, short) => !!short && wanted.some((w) => tokens(w).includes(short)),
+  ];
+  for (const rule of rules) {
+    const hits = players.flatMap((p, i) => (rule(normalize(p.name), normalize(p.shortName ?? "")) ? [i] : []));
+    if (hits.length === 1) return hits[0];
+    if (hits.length > 1) return undefined;
+  }
+  return undefined;
+}

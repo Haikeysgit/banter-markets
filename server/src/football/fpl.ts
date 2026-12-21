@@ -87,6 +87,7 @@ export class FplProvider implements FootballProvider {
       out.push({
         playerKey: `${team.key}:${slug(name)}`,
         name,
+        shortName: e.web_name,
         teamKey: team.key,
         // FPL reports starts per gameweek; with one match a week that is this match.
         started: minutes > 0 ? (le?.starts ?? 0) > 0 : false,

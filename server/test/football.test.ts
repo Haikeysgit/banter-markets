@@ -4,6 +4,7 @@ import { EntityIndex, buildPlayerDirectory } from "../src/football/entityIndex.j
 import { EspnProvider } from "../src/football/espn.js";
 import { FplProvider } from "../src/football/fpl.js";
 import { RateLimiter } from "../src/football/http.js";
+import { matchPlayer } from "../src/football/names.js";
 import { replayFetch } from "../src/football/replayProvider.js";
 import type { FetchJson } from "../src/football/types.js";
 
@@ -52,6 +53,32 @@ describe("providers", () => {
     const unused = (await espn.getPlayerStats(fx.providerIds.espn))!.find((p) => !p.started && !p.played);
     expect(unused).toBeDefined();
     expect(unused!.goals).toBe(0);
+  });
+
+  it("espn_and_fpl_names_link_for_every_player_who_played", async () => {
+    // ESPN says "Bruno Fernandes", FPL "Bruno Borges Fernandes"; ESPN "Rayan", FPL lists his full
+    // name with "Rayan" as the short name. Settlement must find the same man in both.
+    const range = [new Date("2026-12-05T00:00:00Z"), new Date("2026-12-14T23:59:59Z")] as const;
+    const fplFixtures = await fpl.getFixtures(...range);
+    let linked = 0;
+    const unlinked: string[] = [];
+    for (const ef of (await espn.getFixtures(...range)).filter((f) => f.league === "eng.1")) {
+      const pf = fplFixtures.find((f) => f.key === ef.key)!;
+      const fp = (await fpl.getPlayerStats(pf.providerIds.fpl))!;
+      for (const ep of (await espn.getPlayerStats(ef.providerIds.espn))!.filter((p) => p.played)) {
+        const i = matchPlayer(fp.filter((p) => p.teamKey === ep.teamKey), { name: ep.name });
+        if (i === undefined) {
+          unlinked.push(`${ep.teamKey}: ${ep.name}`);
+          continue;
+        }
+        const other = fp.filter((p) => p.teamKey === ep.teamKey)[i];
+        // Same man: both sources agree on what he did.
+        expect({ who: ep.name, goals: other.goals, red: other.red, played: other.played }).toEqual({ who: ep.name, goals: ep.goals, red: ep.red, played: true });
+        linked++;
+      }
+    }
+    expect(unlinked).toEqual([]);
+    expect(linked).toBeGreaterThan(500);
   });
 
   it("la_liga_comes_from_espn_only", async () => {

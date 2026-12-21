@@ -128,6 +128,20 @@ describe("player markets", () => {
     expect(await outcome(ARS_BOU, { kind: "player_stat", player: p("Martin Ødegaard", "arsenal"), stat: "shots", op: "gte", n: 1 }, "fpl")).toBe("unknown");
   });
 
+  it("player_settles_under_either_sources_spelling", async () => {
+    // ESPN "Bruno Fernandes" is FPL "Bruno Borges Fernandes": both sources must answer.
+    let prefix = "";
+    for (const f of await espn.getFixtures(...RANGE)) {
+      if (f.home.key !== "manchester-united" && f.away.key !== "manchester-united") continue;
+      if ((await espn.getPlayerStats(f.providerIds.espn))!.some((x) => x.name === "Bruno Fernandes" && x.played)) prefix = f.key.slice(0, f.key.lastIndexOf("|") + 1);
+    }
+    expect(prefix).not.toBe("");
+    const spec: MarketSpec = { kind: "player_stat", player: p("Bruno Fernandes", "manchester-united"), stat: "goals", op: "gte", n: 0 };
+    const a = await outcome(prefix, spec, "espn");
+    expect(a).toBe("yes");
+    expect(await outcome(prefix, spec, "fpl")).toBe(a);
+  });
+
   it("first_scorer_skips_own_goals", async () => {
     expect(await outcome(ARS_BOU, { kind: "first_scorer", player: p("Kai Havertz", "arsenal") })).toBe("yes");
     expect(await outcome(ARS_BOU, { kind: "first_scorer", player: p("Martin Ødegaard", "arsenal") })).toBe("no");
