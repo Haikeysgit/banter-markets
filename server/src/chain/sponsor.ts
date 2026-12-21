@@ -8,14 +8,17 @@ import { PASSPHRASE, buildTx, server as defaultRpc } from "./network.js";
 /** Contract functions a user may have the sponsor pay for. House and resolver calls are excluded. */
 const USER_FUNCTIONS = new Set(["buy", "payout"]);
 
-export type Allow = { markets: string; accountWasmHash: string };
+/** `token`, when set, is the test USD contract: the sponsor pays for its transfer (withdrawals). */
+export type Allow = { markets: string; accountWasmHash: string; token?: string };
 
-/** True only for user calls on our markets contract, or creating a smart account from our wasm. */
+/** True only for user calls on our markets contract, a test USD transfer, or creating a smart account from our wasm. */
 export function checkAllowlist(fn: xdr.HostFunction, allow: Allow): boolean {
   if (fn.type === "hostFunctionTypeInvokeContract") {
     const c = fn.invokeContract;
     const target = Address.fromScAddress(c.contractAddress).toString();
-    return target === allow.markets && USER_FUNCTIONS.has(String(c.functionName));
+    const name = String(c.functionName);
+    if (allow.token && target === allow.token) return name === "transfer";
+    return target === allow.markets && USER_FUNCTIONS.has(name);
   }
   if (fn.type === "hostFunctionTypeCreateContractV2" || fn.type === "hostFunctionTypeCreateContract") {
     const args = fn.type === "hostFunctionTypeCreateContractV2" ? fn.createContractV2 : fn.createContract;

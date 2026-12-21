@@ -94,6 +94,8 @@ describe("wallets and sign-in", () => {
     expect(res.statusCode).toBe(200);
     expect(res.json().user.handle).toBe("ada");
     expect(cookieOf(res)).not.toBe("");
+    // A new device rebuilds the wallet signer from these (public, not secret).
+    expect(res.json().user).toMatchObject({ signerPublicKey: pk.publicKey, credentialId: pk.credentialId });
   });
 
   it("login_refuses_bad_proofs", async () => {

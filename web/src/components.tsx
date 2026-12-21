@@ -1,0 +1,279 @@
+// Shared pieces, built on the approved Volt stylesheet (web/DESIGN.md, design/prototype.html).
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+import { Icon } from "./icons";
+import type { FxView, MarketCard as Card } from "./lib/api";
+import { useFx } from "./lib/data";
+import { cents, formatNgn, formatRate, formatUsd, percent } from "./lib/money";
+
+// ---------- money ----------
+
+const HIDE_KEY = "banter.hideBalance";
+const hideListeners = new Set<(v: boolean) => void>();
+
+/** The balance eye (like OPay): hides every balance figure on this device until shown again. */
+export function useBalanceHidden(): [boolean, (v: boolean) => void] {
+  const [hidden, setHidden] = useState(() => localStorage.getItem(HIDE_KEY) === "1");
+  useEffect(() => {
+    hideListeners.add(setHidden);
+    return () => void hideListeners.delete(setHidden);
+  }, []);
+  return [
+    hidden,
+    (v) => {
+      localStorage.setItem(HIDE_KEY, v ? "1" : "0");
+      hideListeners.forEach((f) => f(v));
+    },
+  ];
+}
+
+export const HIDDEN = "••••••";
+
+/** "≈ ₦1,782,672 ₦1,505/$", or nothing when the rate is stale. */
+export function Naira({ stroops, fx, className = "ngn" }: { stroops: bigint; fx?: FxView; className?: string }) {
+  const q = useFx();
+  const rate = fx ?? q.data;
+  const n = formatNgn(stroops, rate);
+  if (!n) return null;
+  return (
+    <span className={className}>
+      {n}
+      <span className="rate">{formatRate(rate)}</span>
+    </span>
+  );
+}
+
+export function Avatar({ handle, size }: { handle: string; size?: number }) {
+  return (
+    <span className="av" style={{ background: "var(--av-bg)", color: "var(--av-ink)", ...(size ? { width: size, height: size } : {}) }}>
+      {handle.slice(0, 2).toUpperCase()}
+    </span>
+  );
+}
+
+/** A circle's crest: its initials on ink. */
+export function CircleCrest({ name, size }: { name: string; size?: number }) {
+  const initials = name
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+  return (
+    <span className="crest" style={{ background: "var(--ink)", ...(size ? { width: size, height: size } : {}) }}>
+      {initials}
+    </span>
+  );
+}
+
+export const shortAddr = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+
+export function TxLink({ href, label = "View on Stellar Expert" }: { href: string; label?: string }) {
+  return (
+    <a className="tx" href={href} target="_blank" rel="noopener noreferrer">
+      {label} <Icon name="ext" />
+    </a>
+  );
+}
+
+// ---------- time ----------
+
+export function closesIn(closeAt: string, now = Date.now()): string {
+  const ms = Date.parse(closeAt) - now;
+  if (ms <= 0) return "Closed";
+  const h = Math.floor(ms / 3_600_000);
+  if (h >= 24) return `${Math.floor(h / 24)}d ${h % 24}h`;
+  if (h >= 1) return `${h}h ${Math.floor((ms % 3_600_000) / 60_000)}m`;
+  return `${Math.max(1, Math.floor(ms / 60_000))}m`;
+}
+
+export const localTime = (iso: string) =>
+  new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso)).replace(",", "");
+
+// ---------- market card ----------
+
+const STATUS: Record<Card["status"], string | undefined> = {
+  draft: undefined,
+  open: undefined,
+  closed: "Betting closed",
+  resolved_yes: "Settled YES",
+  resolved_no: "Settled NO",
+  void: "Void, refunded",
+};
+
+/** "You: NO $10.00 · pays $26.32", for each side the viewer holds. */
+export function MyPosition({ m }: { m: Card }) {
+  const [hidden] = useBalanceHidden();
+  const parts = (["yes", "no"] as const)
+    .filter((s) => BigInt(m.mine[s].paidIn) > 0n)
+    .map((s) => (
+      <span key={s}>
+        <b className={s === "yes" ? "y" : "n"}>{s.toUpperCase()}</b> {hidden ? HIDDEN : formatUsd(BigInt(m.mine[s].paidIn))} · pays {hidden ? HIDDEN : formatUsd(BigInt(m.mine[s].payout))}
+      </span>
+    ));
+  if (!parts.length) return null;
+  return <p className="mine">You: {parts.reduce<ReactNode[]>((acc, p, i) => (i ? [...acc, " · ", p] : [p]), [])}</p>;
+}
+
+/** The full market card in chat. "$10 pays $X" uses the live quote when one is passed in. */
+export function MarketCard({ m, onBet, pays }: { m: Card; onBet?: (side: "yes" | "no") => void; pays?: { yes?: bigint; no?: bigint } }) {
+  const open = m.status === "open" && Date.parse(m.closeAt) > Date.now();
+  const status = STATUS[m.status] ?? (!open ? "Betting closed" : undefined);
+  return (
+    <div className="card mk" data-market={m.id}>
+      <div className="mk-hd">
+        <div className="t">
+          <div className="mk-q" style={{ marginTop: 2 }}>
+            {m.question}
+          </div>
+          <div className="mk-sub">Closes {localTime(m.closeAt)}</div>
+        </div>
+        <div className="chance">
+          <b>{percent(m.yesBps)}</b>
+          <small>chance</small>
+        </div>
+      </div>
+      {m.sourceMode === "single" && (
+        <div style={{ marginTop: 8 }}>
+          <span className="tag single">Single source</span>
+        </div>
+      )}
+      <div className="rule">{m.ruleText}</div>
+      {status && <p className="mk-status">{status}</p>}
+      {open && onBet && (
+        <div className="yn">
+          <button className="yes" type="button" onClick={() => onBet("yes")}>
+            <b>Yes {cents(m.yesBps)}</b>
+            {pays?.yes !== undefined && <small>$10 pays {formatUsd(pays.yes)}</small>}
+          </button>
+          <button className="no" type="button" onClick={() => onBet("no")}>
+            <b>No {cents(10_000 - m.yesBps)}</b>
+            {pays?.no !== undefined && <small>$10 pays {formatUsd(pays.no)}</small>}
+          </button>
+        </div>
+      )}
+      <MyPosition m={m} />
+      <div className="mk-meta">
+        <span className="row-m">
+          <span className="pot">{formatUsd(BigInt(m.pot))}</span>
+          <Naira stroops={BigInt(m.pot)} />
+        </span>
+        <span className="row-m">
+          {m.whoIsIn.length > 0 && <span>{new Set(m.whoIsIn.map((w) => w.handle)).size} in</span>}
+          {open && (
+            <>
+              <Icon name="clock" size={14} /> {closesIn(m.closeAt)}
+            </>
+          )}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** BanterAI's draft, before anyone taps Create. */
+export function DraftCard({ m, onCreate, onSkip, busy }: { m: Card; onCreate: () => void; onSkip: () => void; busy?: boolean }) {
+  return (
+    <div className="card mk draft" data-market={m.id}>
+      <div className="mk-q" style={{ marginTop: 0 }}>
+        {m.question}
+      </div>
+      <div className="mk-sub">Closes {localTime(m.closeAt)}</div>
+      {m.sourceMode === "single" && (
+        <div style={{ marginTop: 8 }}>
+          <span className="tag single">Single source</span>
+        </div>
+      )}
+      <div className="rule">{m.ruleText}</div>
+      <div className="mk-sub" style={{ marginTop: 8 }}>
+        Opening chance {percent(m.p0Bps)}.
+      </div>
+      <div className="acts">
+        <button className="btn primary" style={{ height: 40, fontSize: 14 }} type="button" onClick={onCreate} disabled={busy}>
+          {busy ? "Creating…" : "Create market"}
+        </button>
+        <button className="btn ghost" style={{ height: 40, fontSize: 14 }} type="button" onClick={onSkip} disabled={busy}>
+          Not now
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- sheets, toggles, toasts ----------
+
+/** Bottom sheet on phones, centred dialog on laptops; closes on the button, the scrim or Escape. */
+export function Sheet({ open, onClose, labelledBy, children }: { open: boolean; onClose: () => void; labelledBy: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.activeElement as HTMLElement | null;
+    ref.current?.querySelector<HTMLElement>("input, button:not(.x)")?.focus();
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("keydown", esc);
+      prev?.focus?.();
+    };
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <>
+      <div className={`scrim${open ? " on" : ""}`} onClick={onClose} />
+      <div className={`sheet${open ? " on" : ""}`} role="dialog" aria-modal="true" aria-labelledby={labelledBy} aria-hidden={!open} ref={ref}>
+        <div className="grab" />
+        <button className="x" type="button" onClick={onClose} aria-label="Close">
+          <Icon name="close" />
+        </button>
+        {open && children}
+      </div>
+    </>
+  );
+}
+
+export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button
+      type="button"
+      className="toggle"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      onClick={() => onChange(!on)}
+      onKeyDown={(e) => {
+        if (e.key === " " || e.key === "Enter") {
+          e.preventDefault();
+          onChange(!on);
+        }
+      }}
+    />
+  );
+}
+
+let toastFn: (msg: string) => void = () => {};
+export const toast = (msg: string) => toastFn(msg);
+
+export function Toaster() {
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>;
+    toastFn = (m) => {
+      setMsg(m);
+      clearTimeout(t);
+      t = setTimeout(() => setMsg(null), 2600);
+    };
+  }, []);
+  return (
+    <div className="toast" role="status" hidden={!msg}>
+      {msg}
+    </div>
+  );
+}
+
+export async function copy(text: string, what: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(`${what} copied`);
+  } catch {
+    toast("Couldn't copy. Select and copy it instead.");
+  }
+}

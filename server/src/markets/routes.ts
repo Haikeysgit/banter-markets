@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { requireUser } from "../accounts/routes.js";
 import type { Db } from "../db/client.js";
 import type { Hub } from "../stream/hub.js";
+import { prepareWithdraw, submitWithdraw } from "../wallet/service.js";
 import { circleMarkets, dismissDraft, ledger, marketDetail, openMarket, prepareBet, quoteMarket, submitBet, type MarketsChain } from "./service.js";
 
 export function marketRoutes(app: FastifyInstance, deps: { db: Db; chain: MarketsChain; hub: Hub; now: () => Date }) {
@@ -29,6 +30,10 @@ export function marketRoutes(app: FastifyInstance, deps: { db: Db; chain: Market
   app.post("/api/bets/prepare", async (req) => prepareBet(db, chain, await user(req), (req.body ?? {}) as any, now()));
 
   app.post("/api/bets/submit", async (req) => submitBet(db, chain, await user(req), (req.body ?? {}) as any, now(), req.ip));
+
+  app.post("/api/wallet/withdraw/prepare", async (req) => prepareWithdraw(db, chain, await user(req), (req.body ?? {}) as any, now()));
+
+  app.post("/api/wallet/withdraw/submit", async (req) => submitWithdraw(db, chain, await user(req), (req.body ?? {}) as any, now(), req.ip));
 
   app.get<{ Querystring: { cursor?: string } }>("/api/ledger", async (req) => ledger(db, await user(req), req.query.cursor));
 }

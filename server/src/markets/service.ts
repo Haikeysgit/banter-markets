@@ -8,7 +8,7 @@ import { ContractCallError, ContractError } from "../chain/errors.js";
 import { EXPLORER } from "../chain/network.js";
 import { isMember } from "../circles/service.js";
 import type { Db } from "../db/client.js";
-import { agentState, betSubmissions, bets, faucetGrants, markets, payouts, users } from "../db/schema.js";
+import { agentState, betSubmissions, bets, faucetGrants, markets, payouts, users, withdrawals } from "../db/schema.js";
 import { RISKY_BET } from "../agent/persona.js";
 import type { Hub } from "../stream/hub.js";
 
@@ -22,6 +22,9 @@ export type MarketsChain = {
   prepareBuy(p: { buyer: string; onchainId: Buffer; side: Side; amount: bigint; minShares: bigint }): Promise<{ authEntries: string[]; invocation: string; expirationLedger: number }>;
   submitBuy(signedAuth: string[], invocation: string, caller: { userId: string; ip?: string; system?: boolean }): Promise<{ hash: string; shares: bigint }>;
   balanceOf(address: string): Promise<bigint>;
+  /** A sponsored test USD transfer for withdrawals, prepared for the user's signature. */
+  prepareTransfer?(t: { from: string; to: string; amount: bigint }): Promise<{ authEntries: string[]; invocation: string; expirationLedger: number }>;
+  submitTransfer?(signedAuth: string[], invocation: string, caller: { userId: string; ip?: string }): Promise<{ hash: string }>;
 };
 
 /** A market the agent drafted (Task 13 produces these). */
@@ -208,19 +211,18 @@ function parseAmount(raw: unknown): bigint {
   return BigInt(raw);
 }
 
-/** Money committed today: bets being submitted or done in the last 24 hours. */
+/** Money committed today: bets and withdrawals being submitted or done in the last 24 hours. */
 export async function spentToday(db: Db, userId: string, now: Date): Promise<bigint> {
-  const [row] = await db
+  const since = new Date(now.getTime() - DAY_MS);
+  const [b] = await db
     .select({ total: sql<string>`coalesce(sum(${betSubmissions.amount}), 0)` })
     .from(betSubmissions)
-    .where(
-      and(
-        eq(betSubmissions.userId, userId),
-        inArray(betSubmissions.status, ["submitting", "done"]),
-        gte(betSubmissions.createdAt, new Date(now.getTime() - DAY_MS)),
-      ),
-    );
-  return BigInt(row.total);
+    .where(and(eq(betSubmissions.userId, userId), inArray(betSubmissions.status, ["submitting", "done"]), gte(betSubmissions.createdAt, since)));
+  const [w] = await db
+    .select({ total: sql<string>`coalesce(sum(${withdrawals.amount}), 0)` })
+    .from(withdrawals)
+    .where(and(eq(withdrawals.userId, userId), inArray(withdrawals.status, ["submitting", "done"]), gte(withdrawals.createdAt, since)));
+  return BigInt(b.total) + BigInt(w.total);
 }
 
 function checkOpen(m: Market, now: Date) {
@@ -230,6 +232,11 @@ function checkOpen(m: Market, now: Date) {
 
 async function checkLimits(db: Db, user: User, amount: bigint, now: Date) {
   if (amount > user.perBetLimit) throw new HttpError(400, `Your limit is ${usd(user.perBetLimit)} per bet.`);
+  await checkDailyLimit(db, user, amount, now);
+}
+
+/** The daily limit covers bets and withdrawals together. */
+export async function checkDailyLimit(db: Db, user: User, amount: bigint, now: Date) {
   const spent = await spentToday(db, user.id, now);
   if (spent + amount > user.dailyLimit) {
     const left = user.dailyLimit > spent ? user.dailyLimit - spent : 0n;
@@ -337,7 +344,7 @@ export async function submitBet(
 /** The user's money moves, newest first, each with its Stellar Expert link. */
 export async function ledger(db: Db, user: User, before?: string) {
   const cutoff = before && !Number.isNaN(Date.parse(before)) ? new Date(before) : new Date("9999-01-01");
-  const [betRows, payoutRows, grants] = await Promise.all([
+  const [betRows, payoutRows, grants, outs] = await Promise.all([
     db
       .select({ at: bets.createdAt, amount: bets.amount, side: bets.side, shares: bets.shares, tx: bets.txHash, question: markets.question, marketId: markets.id })
       .from(bets)
@@ -349,6 +356,7 @@ export async function ledger(db: Db, user: User, before?: string) {
       .innerJoin(markets, eq(markets.id, payouts.marketId))
       .where(and(eq(payouts.userId, user.id), lt(payouts.createdAt, cutoff))),
     db.select().from(faucetGrants).where(and(eq(faucetGrants.userId, user.id), lt(faucetGrants.grantedAt, cutoff))),
+    db.select().from(withdrawals).where(and(eq(withdrawals.userId, user.id), eq(withdrawals.status, "done"), lt(withdrawals.createdAt, cutoff))),
   ]);
   const rows = [
     ...betRows.map((b) => ({ kind: "bet" as const, at: b.at, amount: (-b.amount).toString(), detail: `${b.question} · ${b.side.toUpperCase()}`, payoutIfWin: b.shares.toString(), marketId: b.marketId, tx: b.tx })),
@@ -356,6 +364,7 @@ export async function ledger(db: Db, user: User, before?: string) {
       .filter((p) => p.amount > 0n)
       .map((p) => ({ kind: p.status === "void" ? ("refund" as const) : ("payout" as const), at: p.at, amount: p.amount.toString(), detail: p.question, marketId: p.marketId, tx: p.tx })),
     ...grants.filter((g) => g.txHash).map((g) => ({ kind: "faucet" as const, at: g.grantedAt, amount: g.amount.toString(), detail: "Free test dollars", tx: g.txHash! })),
+    ...outs.map((w) => ({ kind: "withdrawal" as const, at: w.createdAt, amount: (-w.amount).toString(), detail: `To ${w.toAddress.slice(0, 4)}…${w.toAddress.slice(-4)}`, tx: w.txHash! })),
   ]
     .sort((a, b) => b.at.getTime() - a.at.getTime())
     .slice(0, 50)

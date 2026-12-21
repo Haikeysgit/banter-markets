@@ -104,9 +104,22 @@ export function accountRoutes(
   });
 }
 
-function publicUser(u: { id: string; handle: string; accountAddress: string; signerKind: string; isDemo: boolean; perBetLimit: bigint; dailyLimit: bigint }) {
+function publicUser(u: {
+  id: string;
+  handle: string;
+  accountAddress: string;
+  signerKind: string;
+  isDemo: boolean;
+  perBetLimit: bigint;
+  dailyLimit: bigint;
+  signerPublicKey: string | null;
+  credentialId: string | null;
+}) {
   return {
     id: u.id,
+    // Public parts of the wallet's signer, so any device can rebuild it for signing.
+    signerPublicKey: u.signerPublicKey,
+    credentialId: u.credentialId,
     handle: u.handle,
     accountAddress: u.accountAddress,
     signerKind: u.signerKind,

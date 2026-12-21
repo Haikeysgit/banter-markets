@@ -57,6 +57,13 @@
       "when": 1797851264395,
       "tag": "0007_public_korg",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797858330036,
+      "tag": "0008_awesome_dark_beast",
+      "breakpoints": true
     }
   ]
 }

@@ -19,6 +19,14 @@ describe("sponsor allowlist", () => {
     expect(checkAllowlist(invoke(MARKETS, "buy"), allow)).toBe(true);
   });
 
+  it("sponsor_pays_for_test_usd_transfers_only", () => {
+    // Withdrawals: the token's transfer, nothing else on it.
+    const withToken = { ...allow, token: OTHER };
+    expect(checkAllowlist(invoke(OTHER, "transfer"), withToken)).toBe(true);
+    for (const fn of ["approve", "burn", "transfer_from", "mint", "set_admin"]) expect(checkAllowlist(invoke(OTHER, fn), withToken), fn).toBe(false);
+    expect(checkAllowlist(invoke(OTHER, "transfer"), allow)).toBe(false); // no token configured, no transfers
+  });
+
   it("sponsor_refuses_non_allowlisted_calls", () => {
     expect(checkAllowlist(invoke(OTHER, "transfer"), allow)).toBe(false); // any other contract
     expect(checkAllowlist(invoke(MARKETS, "create_market"), allow)).toBe(false); // house-only call

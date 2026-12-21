@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { server as rpcServer } from "../../../server/src/chain/network";
 import { signForAccount } from "../../../server/src/chain/smartAccount";
-import { checkBetEntries, demoSigner, signEntries } from "./sign";
+import { checkBetEntries, checkWithdrawEntries, demoSigner, signEntries } from "./sign";
 
 // Testnet ids from deployments/testnet.json and the e2e run.
 const MARKETS = "CCNCYR3HAXGBDKMGRXKHDKE3IJQS2XITRZWVK6LH3CADPWSZ42SDFL56";
@@ -69,5 +69,27 @@ describe("signing a bet in the browser", () => {
     vi.spyOn(rpcServer, "getLatestLedger").mockResolvedValue({ sequence: 940 } as never);
     const srv = await signForAccount(entries.map((e) => xdr.SorobanAuthorizationEntry.fromXDR(e, "base64")), ME, kp, 60);
     expect(web).toEqual(srv.map((e) => e.toXDR("base64")));
+  });
+
+  it("withdrawal_is_signed_only_for_the_amount_and_address_on_screen", () => {
+    const DEST = "GBE3MF3N3HYENPEAEBRYK3DXUQUAV6WIMSW6EQZNQWVZ64W6GV6U435D";
+    const w = { account: ME, token: USDC, to: DEST, amount: 25n * USD };
+    const entry = (o: { contract?: string; fn?: string; to?: string; amount?: bigint; extra?: boolean } = {}) => {
+      const me = new Address(ME).toScVal();
+      const sub = o.extra ? [call(MARKETS, "buy", [me])] : [];
+      const root = call(o.contract ?? USDC, o.fn ?? "transfer", [me, new Address(o.to ?? DEST).toScVal(), i128(o.amount ?? 25n * USD)], sub);
+      const creds = new xdr.SorobanAddressCredentials({ address: new Address(ME).toScAddress(), nonce: xdr.Int64.fromString("1"), signatureExpirationLedger: 0, signature: xdr.ScVal.scvVoid() });
+      return new xdr.SorobanAuthorizationEntry({ credentials: xdr.SorobanCredentials.sorobanCredentialsAddressV2(creds), rootInvocation: root }).toXDR("base64");
+    };
+    expect(checkWithdrawEntries([entry()], w)).toHaveLength(1);
+    for (const [what, e] of [
+      ["other address", entry({ to: OTHER })],
+      ["other amount", entry({ amount: 999n * USD })],
+      ["other token", entry({ contract: MARKETS })],
+      ["other function", entry({ fn: "approve" })],
+      ["extra calls", entry({ extra: true })],
+    ] as const) {
+      expect(() => checkWithdrawEntries([e], w), what).toThrow();
+    }
   });
 });

@@ -1,0 +1,110 @@
+import type { ReactNode } from "react";
+import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from "react-router";
+
+import { Toaster } from "./components";
+import { Icon, IconSprite, type IconName } from "./icons";
+import { LiveProvider, useMe } from "./lib/data";
+import { Chat } from "./screens/Chat";
+import { Circles } from "./screens/Circles";
+import { Home } from "./screens/Home";
+import { Join } from "./screens/Join";
+import { Landing } from "./screens/Landing";
+import { Ledger } from "./screens/Ledger";
+import { Profile } from "./screens/Profile";
+import { Start } from "./screens/Start";
+
+const NAV: { to: string; label: string; rail: string; icon: IconName }[] = [
+  { to: "/home", label: "Home", rail: "Home", icon: "home" },
+  { to: "/circles", label: "Circles", rail: "Circles", icon: "chat" },
+  { to: "/ledger", label: "Ledger", rail: "Ledger", icon: "list" },
+  { to: "/profile", label: "Profile", rail: "Profile", icon: "user" },
+];
+
+/** Signed-in screens; signed-out visitors go to the landing page, then back here after signing in. */
+function Private({ children }: { children: ReactNode }) {
+  const me = useMe();
+  const loc = useLocation();
+  if (me.isLoading) return <div className="pad muted">Loading…</div>;
+  if (!me.data) return <Navigate to={`/start?next=${encodeURIComponent(loc.pathname)}`} replace />;
+  return <>{children}</>;
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  const loc = useLocation();
+  // The tab bar gives way to the composer inside a circle chat.
+  const inChat = loc.pathname.startsWith("/c/");
+  return (
+    <div className="app">
+      <nav className="rail" aria-label="Main">
+        <NavLink className="wordmark" to="/home">
+          <span className="mark">
+            <Icon name="mark" />
+          </span>
+          Banter Markets
+        </NavLink>
+        {NAV.map((n) => (
+          <NavLink key={n.to} className={({ isActive }) => `nv${isActive ? " on" : ""}`} to={n.to}>
+            <Icon name={n.icon} />
+            {n.rail}
+          </NavLink>
+        ))}
+      </nav>
+      <main className="main">{children}</main>
+      {!inChat && (
+        <nav className="tabs" aria-label="Main">
+          {NAV.map((n) => (
+            <NavLink key={n.to} to={n.to} className={({ isActive }) => (isActive ? "on" : "")}>
+              <Icon name={n.icon} />
+              {n.label}
+            </NavLink>
+          ))}
+        </nav>
+      )}
+    </div>
+  );
+}
+
+function Routed() {
+  const me = useMe();
+  const signedIn = !!me.data;
+  const p = (el: ReactNode) => (
+    <Private>
+      <Shell>{el}</Shell>
+    </Private>
+  );
+  return (
+    <LiveProvider enabled={signedIn}>
+      <Routes>
+        <Route path="/" element={me.isLoading ? null : signedIn ? <Navigate to="/home" replace /> : <Landing />} />
+        <Route path="/start" element={<Start />} />
+        <Route path="/join/:code" element={<Join />} />
+        <Route path="/home" element={p(<Home />)} />
+        <Route path="/circles" element={p(<Circles />)} />
+        <Route path="/c/:id" element={p(<Chat />)} />
+        <Route path="/ledger" element={p(<Ledger />)} />
+        <Route path="/profile" element={p(<Profile />)} />
+        <Route
+          path="*"
+          element={
+            <div className="err-page">
+              <b>That page doesn't exist.</b>
+              <p className="muted">
+                <a href="/">Go to Banter Markets</a>
+              </p>
+            </div>
+          }
+        />
+      </Routes>
+    </LiveProvider>
+  );
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <IconSprite />
+      <Routed />
+      <Toaster />
+    </BrowserRouter>
+  );
+}

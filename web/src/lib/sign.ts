@@ -70,6 +70,24 @@ export function checkBetEntries(entriesB64: string[], intent: BetIntent): xdr.So
   return entries;
 }
 
+export type WithdrawIntent = { account: string; token: string; to: string; amount: bigint };
+
+/** A withdrawal is exactly token.transfer(this account, the address on screen, the amount on screen). */
+export function checkWithdrawEntries(entriesB64: string[], w: WithdrawIntent): xdr.SorobanAuthorizationEntry[] {
+  const entries = entriesB64.map((e) => xdr.SorobanAuthorizationEntry.fromXDR(e, "base64"));
+  const mine = entries.filter((e) => who(e) === w.account);
+  if (!mine.length) throw bad("there was nothing for this wallet to approve");
+  if (mine.length !== entries.filter((e) => who(e) !== undefined).length) throw bad("the request was for another account");
+  for (const e of mine) {
+    const t = contractCall(e.rootInvocation);
+    const [from, to, amount] = t.args as [string, string, bigint];
+    if (t.contract !== w.token || t.fn !== "transfer") throw bad("the request wasn't a test USD transfer");
+    if (from !== w.account || to !== w.to || BigInt(amount) !== w.amount) throw bad("the address or amount didn't match");
+    if (e.rootInvocation.subInvocations.length) throw bad("the transfer carried extra calls");
+  }
+  return entries;
+}
+
 /** Auth contexts in an entry: the root call plus every nested authorised call. */
 function contextCount(inv: xdr.SorobanAuthorizedInvocation): number {
   const t = inv.function.type;

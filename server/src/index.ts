@@ -43,7 +43,7 @@ const ctx: onchain.ChainCtx = {
   house: keys.house,
   resolver: keys.resolver,
   sponsor: keys.sponsor,
-  allow: { markets: deployment.markets, accountWasmHash: ACCOUNT_WASM_HASH },
+  allow: { markets: deployment.markets, accountWasmHash: ACCOUNT_WASM_HASH, token: deployment.usdc },
   guard: new SponsorGuard(),
 };
 // Football data, shared by BanterAI and the resolver. At most one request a second per source:
@@ -84,6 +84,8 @@ const app = buildApp({
     priceBps: (id) => onchain.priceBps(ctx, id),
     prepareBuy: (p) => onchain.prepareBuy(ctx, p),
     submitBuy: (auth, inv, caller) => onchain.submitBuy(ctx, auth, inv, caller),
+    prepareTransfer: (t) => onchain.prepareTransfer({ ...ctx, token: deployment.usdc }, t),
+    submitTransfer: (auth, inv, caller) => onchain.submitTransfer(ctx, auth, inv, caller),
     balanceOf: async (address) => BigInt(scValToNative(await simulateRead(keys.sponsor.publicKey(), call(deployment.usdc, "balance", [new Address(address).toScVal()])))),
   },
   chain: {

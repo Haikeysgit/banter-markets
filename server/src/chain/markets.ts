@@ -77,6 +77,26 @@ export async function prepareBuy(
   return { authEntries: (sim.result?.auth ?? []).map((a) => a.toXDR("base64")), invocation: fn.toXDR("base64"), expirationLedger: sim.latestLedger + 60 };
 }
 
+/** Simulate a test USD transfer from a smart account and return what its owner must sign. */
+export async function prepareTransfer(
+  ctx: ChainCtx & { token: string },
+  t: { from: string; to: string; amount: bigint },
+): Promise<{ authEntries: string[]; invocation: string; expirationLedger: number }> {
+  const op = call(ctx.token, "transfer", [new Address(t.from).toScVal(), new Address(t.to).toScVal(), i128(t.amount)]);
+  const tx = await buildTx(ctx.sponsor.publicKey(), op);
+  const sim = await (ctx.rpc ?? defaultRpc).simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) throw new ContractCallError(sim.error);
+  const fn = (op as any).body.invokeHostFunctionOp.hostFunction as xdr.HostFunction;
+  return { authEntries: (sim.result?.auth ?? []).map((a) => a.toXDR("base64")), invocation: fn.toXDR("base64"), expirationLedger: sim.latestLedger + 60 };
+}
+
+/** Pay for and submit a signed transfer (withdrawal). */
+export async function submitTransfer(ctx: ChainCtx, signedAuth: string[], invocation: string, caller: Caller): Promise<{ hash: string }> {
+  const fn = xdr.HostFunction.fromXDR(invocation, "base64");
+  const sent = await submitSponsored({ sponsor: ctx.sponsor, allow: ctx.allow, guard: ctx.guard, rpc: ctx.rpc }, signedAuth, fn, caller);
+  return { hash: sent.hash };
+}
+
 /** Pay for and submit a signed bet. The shares returned are the locked payout. */
 export async function submitBuy(ctx: ChainCtx, signedAuth: string[], invocation: string, caller: Caller): Promise<{ hash: string; shares: bigint }> {
   const fn = xdr.HostFunction.fromXDR(invocation, "base64");

@@ -25,7 +25,7 @@ afterEach(async () => {
 async function harness() {
   const { db, close } = await createDb({ memory: true });
   const clock = { now: new Date("2026-12-21T12:00:00Z") };
-  const state = { creates: 0, submits: 0, balance: 1_000n * USD, slip: false, shares: 0n };
+  const state = { creates: 0, submits: 0, balance: 1_000n * USD, slip: false, shares: 0n, transfers: [] as { from: string; to: string; amount: bigint }[], transferSubmits: 0 };
   const chain: MarketsChain = {
     async createMarket() {
       state.creates++;
@@ -48,6 +48,14 @@ async function harness() {
     },
     async balanceOf() {
       return state.balance;
+    },
+    async prepareTransfer(t) {
+      state.transfers.push(t);
+      return { authEntries: ["TTTT"], invocation: "XXXX", expirationLedger: 1060 };
+    },
+    async submitTransfer(signedAuth) {
+      state.transferSubmits++;
+      return { hash: `transfer${state.transferSubmits}-${signedAuth[0]}` };
     },
   };
   const app = buildApp({
@@ -76,6 +84,7 @@ async function harness() {
   return { app, db, clock, state, tunde, circle, draft, close: async () => (await app.close(), await close()) };
 }
 
+const DEST = "GBE3MF3N3HYENPEAEBRYK3DXUQUAV6WIMSW6EQZNQWVZ64W6GV6U435D";
 const post = (hh: Harness, url: string, cookie: string, payload?: object) => hh.app.inject({ method: "POST", url, headers: { cookie }, payload });
 
 describe("markets", () => {
@@ -208,6 +217,43 @@ describe("markets", () => {
     const prep = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(40n * USD) });
     await post(h, "/api/bets/submit", h.tunde.cookie, { marketId: h.draft.id, signedAuth: ["S1"], invocation: prep.json().invocation });
     expect((await me()).leftToday).toBe(String(960n * USD));
+  });
+
+  it("withdraw_checks_address_amount_and_balance", async () => {
+    h = await harness();
+    h.state.balance = 100n * USD;
+    const prep = (to: string, amount: string) => post(h!, "/api/wallet/withdraw/prepare", h!.tunde.cookie, { to, amount });
+    const me = (await h.app.inject({ method: "GET", url: "/api/me", headers: { cookie: h.tunde.cookie } })).json().user;
+    expect((await prep("not-an-address", String(10n * USD))).statusCode).toBe(400);
+    expect((await prep(me.accountAddress, String(10n * USD))).statusCode).toBe(400); // to yourself
+    expect((await prep(DEST, "10.5")).statusCode).toBe(400); // stroops only, no decimals
+    const over = await prep(DEST, String(150n * USD));
+    expect(over.statusCode).toBe(400);
+    expect(over.json().error).toBe("You have $100.00. Withdraw that or less.");
+    const ok = await prep(DEST, String(25n * USD));
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toMatchObject({ authEntries: ["TTTT"], invocation: "XXXX", expirationLedger: 1060 });
+    expect(h.state.transfers.at(-1)).toEqual({ from: me.accountAddress, to: DEST, amount: 25n * USD });
+  });
+
+  it("withdrawals_count_toward_the_daily_limit_and_show_in_the_ledger", async () => {
+    h = await harness();
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    h.state.balance = 2_000n * USD;
+    const p1 = await post(h, "/api/wallet/withdraw/prepare", h.tunde.cookie, { to: DEST, amount: String(600n * USD) });
+    const sent = await post(h, "/api/wallet/withdraw/submit", h.tunde.cookie, { signedAuth: ["W1"], invocation: p1.json().invocation });
+    expect(sent.statusCode).toBe(200);
+    expect(sent.json().hash).toBe("transfer1-W1");
+    // The same signature again returns the first result: nothing is sent twice.
+    const again = await post(h, "/api/wallet/withdraw/submit", h.tunde.cookie, { signedAuth: ["W1"], invocation: p1.json().invocation });
+    expect(again.json().hash).toBe("transfer1-W1");
+    expect(h.state.transferSubmits).toBe(1);
+    const me = (await h.app.inject({ method: "GET", url: "/api/me", headers: { cookie: h.tunde.cookie } })).json();
+    expect(me.leftToday).toBe(String(400n * USD));
+    const bet = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(500n * USD) });
+    expect(bet.json().error).toMatch(/\$400\.00 left today/);
+    const ledger = (await h.app.inject({ method: "GET", url: "/api/ledger", headers: { cookie: h.tunde.cookie } })).json().rows;
+    expect(ledger.find((r: any) => r.kind === "withdrawal")).toMatchObject({ amount: String(-600n * USD), tx: "transfer1-W1", detail: `To ${DEST.slice(0, 4)}…${DEST.slice(-4)}` });
   });
 
   it("prepare_rejects_amount_above_user_limit", async () => {

@@ -1,0 +1,116 @@
+import { useState } from "react";
+import { Link } from "react-router";
+
+import { CircleCrest, HIDDEN, Naira, useBalanceHidden } from "../components";
+import { Icon } from "../icons";
+import { useBalance, useCircles, useMe } from "../lib/data";
+import { formatUsd } from "../lib/money";
+import { MoneySheet, type MoneyPane } from "./Money";
+
+/** The dark balance card. The eye hides every balance figure on this device (like OPay). */
+export function BalanceCard({ onMoney }: { onMoney: (p: MoneyPane) => void }) {
+  const bal = useBalance();
+  const [hidden, setHidden] = useBalanceHidden();
+  return (
+    <div className="card bal">
+      <div className="bal-top">
+        <div>
+          <small>
+            Balance (test USD)
+            <button className="eye" type="button" aria-label={hidden ? "Show balance" : "Hide balance"} aria-pressed={hidden} onClick={() => setHidden(!hidden)}>
+              <Icon name={hidden ? "eyeoff" : "eye"} size={16} />
+            </button>
+          </small>
+          <b className="bal-val">{hidden ? HIDDEN : bal.data !== undefined ? formatUsd(bal.data) : "…"}</b>
+          {!hidden && bal.data !== undefined && <Naira stroops={bal.data} className="ngn bal-ngn-line" />}
+        </div>
+        <Link className="bal-link" to="/ledger">
+          Ledger
+          <Icon name="chev" size={14} />
+        </Link>
+      </div>
+      <div className="bal-acts">
+        <button type="button" onClick={() => onMoney("add")}>
+          <span>
+            <Icon name="plus" />
+          </span>
+          Add money
+        </button>
+        <button type="button" onClick={() => onMoney("withdraw")}>
+          <span>
+            <Icon name="up" />
+          </span>
+          Withdraw
+        </button>
+        <button type="button" onClick={() => onMoney("receive")}>
+          <span>
+            <Icon name="down" />
+          </span>
+          Receive
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function greeting(d = new Date()) {
+  const h = d.getHours();
+  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+}
+
+export function Home() {
+  const me = useMe();
+  const circles = useCircles();
+  const [money, setMoney] = useState<MoneyPane | null>(null);
+  const handle = me.data?.user.handle ?? "";
+  return (
+    <section className="screen on" data-screen="home">
+      <div className="pad">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div className="hello">
+            {greeting()}, @{handle}
+          </div>
+          <Link className="av" to="/profile" style={{ width: 40, height: 40, background: "var(--brand)", color: "var(--brand-ink)", textDecoration: "none" }} aria-label="Profile">
+            {handle.slice(0, 2).toUpperCase()}
+          </Link>
+        </div>
+        <BalanceCard onMoney={setMoney} />
+
+        <div className="h2">
+          Your circles <Link to="/circles">See all</Link>
+        </div>
+        {circles.data?.length ? (
+          <div className="card list">
+            {circles.data.slice(0, 3).map((c) => (
+              <Link className="li" key={c.id} to={`/c/${c.id}`}>
+                <CircleCrest name={c.name} />
+                <span className="grow">
+                  <b>{c.name}</b>
+                  <p>{c.lastMessage ? `${c.lastMessage.author ? c.lastMessage.author.handle : "BanterAI"}: ${c.lastMessage.body}` : "No messages yet"}</p>
+                </span>
+                {c.liveMarkets > 0 && <span className="pill">{c.liveMarkets} live</span>}
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <div className="card invite">
+            <span className="crest" style={{ background: "var(--brand-soft)", color: "var(--brand)" }}>
+              <Icon name="users" />
+            </span>
+            <span className="grow">
+              <b style={{ fontSize: 14.5 }}>Start a circle with your football friends</b>
+              <br />
+              <span className="muted" style={{ fontSize: 12.5 }}>
+                Markets are better with someone to prove wrong.
+              </span>
+            </span>
+            <Link className="btn primary" style={{ height: 38, padding: "0 14px", fontSize: 13 }} to="/circles?new=1">
+              New circle
+            </Link>
+          </div>
+        )}
+      </div>
+      <MoneySheet pane={money} onClose={() => setMoney(null)} onPane={setMoney} />
+    </section>
+  );
+}

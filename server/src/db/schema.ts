@@ -151,6 +151,19 @@ export const betSubmissions = pgTable("bet_submissions", {
   createdAt: ts("created_at").notNull(),
 });
 
+/** A withdrawal from prepare to inclusion, the same way bets are tracked (idempotent by auth key). */
+export const withdrawals = pgTable("withdrawals", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  toAddress: text("to_address").notNull(),
+  amount: bigint("amount", { mode: "bigint" }).notNull(),
+  invocationHash: text("invocation_hash").notNull(),
+  authKey: text("auth_key").unique(),
+  status: submissionStatus("status").notNull().default("prepared"),
+  txHash: text("tx_hash"),
+  createdAt: ts("created_at").notNull(),
+});
+
 /** Written only by the chain indexer: one row per on-chain `paid` event (house included). */
 export const payouts = pgTable("payouts", {
   id: uuid("id").primaryKey().defaultRandom(),
