@@ -5,8 +5,11 @@ import { accountRoutes } from "./accounts/routes.js";
 import { HttpError, type Chain } from "./accounts/service.js";
 import type { Config } from "./config.js";
 import type { Db } from "./db/client.js";
+import { circleRoutes } from "./circles/routes.js";
+import { Hub } from "./stream/hub.js";
+import { streamRoutes } from "./stream/routes.js";
 
-export type AppDeps = { db: Db; config: Config; chain: Chain; now?: () => Date };
+export type AppDeps = { db: Db; config: Config; chain: Chain; now?: () => Date; hub?: Hub };
 
 export function buildApp(deps: AppDeps) {
   const app = Fastify({ logger: deps.config.env === "development" });
@@ -19,7 +22,14 @@ export function buildApp(deps: AppDeps) {
     return reply.code(500).send({ error: "Something went wrong on our side." });
   });
 
+  const hub = deps.hub ?? new Hub();
+  app.decorate("hub", hub);
+
   app.get("/api/health", async () => ({ ok: true }));
-  app.register(async (scope) => accountRoutes(scope, { db: deps.db, chain: deps.chain, now, secureCookies: deps.config.env === "production" }));
+  app.register(async (scope) => {
+    accountRoutes(scope, { db: deps.db, chain: deps.chain, now, secureCookies: deps.config.env === "production" });
+    circleRoutes(scope, { db: deps.db, hub, now });
+    streamRoutes(scope, { db: deps.db, hub, now });
+  });
   return app;
 }

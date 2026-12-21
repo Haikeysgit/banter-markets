@@ -1,0 +1,48 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+
+import { requireUser } from "../accounts/routes.js";
+import { HttpError } from "../accounts/service.js";
+import type { Db } from "../db/client.js";
+import type { Hub } from "../stream/hub.js";
+import { createCircle, joinCircle, listMessages, myCircles, postMessage, removeMember } from "./service.js";
+
+export function circleRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now: () => Date }) {
+  const { db, hub, now } = deps;
+  const user = (req: Parameters<typeof requireUser>[1]) => requireUser(db, req, now());
+
+  app.get("/api/circles", async (req) => ({ circles: await myCircles(db, (await user(req)).id) }));
+
+  app.post("/api/circles", async (req, reply) => {
+    const body = z.object({ name: z.string() }).safeParse(req.body);
+    if (!body.success) throw new HttpError(400, "A circle needs a name.");
+    const c = await createCircle(db, (await user(req)).id, body.data.name);
+    reply.code(201);
+    return { id: c.id, name: c.name, inviteCode: c.inviteCode };
+  });
+
+  app.post("/api/circles/join", async (req) => {
+    const body = z.object({ inviteCode: z.string().min(1).max(64) }).safeParse(req.body);
+    if (!body.success) throw new HttpError(400, "An invite code is required.");
+    const c = await joinCircle(db, (await user(req)).id, body.data.inviteCode);
+    return { id: c.id, name: c.name };
+  });
+
+  app.delete<{ Params: { id: string; userId: string } }>("/api/circles/:id/members/:userId", async (req, reply) => {
+    await removeMember(db, (await user(req)).id, req.params.id, req.params.userId);
+    reply.code(204);
+  });
+
+  app.get<{ Params: { id: string }; Querystring: { before?: string; limit?: string } }>("/api/circles/:id/messages", async (req) => {
+    const limit = Number(req.query.limit ?? 50) || 50;
+    return { messages: await listMessages(db, (await user(req)).id, req.params.id, req.query.before, limit) };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/circles/:id/messages", async (req, reply) => {
+    const body = z.object({ body: z.string() }).safeParse(req.body);
+    if (!body.success) throw new HttpError(400, "Messages are 1 to 1,000 characters.");
+    const m = await postMessage(db, hub, (await user(req)).id, req.params.id, body.data.body, now());
+    reply.code(201);
+    return m;
+  });
+}

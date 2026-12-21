@@ -6,14 +6,20 @@ import { HttpError, grantFaucet, lowerLimits, registerUser, userForToken, type C
 
 export const SESSION_COOKIE = "banter_session";
 
+/** The signed-in user, or undefined. */
+export function sessionUser(db: Db, req: FastifyRequest, now: Date) {
+  return userForToken(db, req.cookies[SESSION_COOKIE], now);
+}
+
+export async function requireUser(db: Db, req: FastifyRequest, now: Date) {
+  const user = await sessionUser(db, req, now);
+  if (!user) throw new HttpError(401, "Sign in first.");
+  return user;
+}
+
 export function accountRoutes(app: FastifyInstance, deps: { db: Db; chain: Chain; now: () => Date; secureCookies: boolean }) {
   const { db, chain, now } = deps;
 
-  async function requireUser(req: FastifyRequest) {
-    const user = await userForToken(db, req.cookies[SESSION_COOKIE], now());
-    if (!user) throw new HttpError(401, "Sign in first.");
-    return user;
-  }
 
   app.post("/api/accounts/register", async (req, reply: FastifyReply) => {
     const body = z
@@ -40,15 +46,15 @@ export function accountRoutes(app: FastifyInstance, deps: { db: Db; chain: Chain
     return { user: publicUser(user), faucet };
   });
 
-  app.post("/api/faucet", async (req) => grantFaucet(db, chain, (await requireUser(req)).id, now()));
+  app.post("/api/faucet", async (req) => grantFaucet(db, chain, (await requireUser(db, req, now())).id, now()));
 
   app.patch("/api/me/limits", async (req) => {
     const body = z.object({ perBet: z.string().optional(), daily: z.string().optional() }).safeParse(req.body);
     if (!body.success) throw new HttpError(400, "Limits are whole amounts above zero.");
-    return lowerLimits(db, (await requireUser(req)).id, body.data);
+    return lowerLimits(db, (await requireUser(db, req, now())).id, body.data);
   });
 
-  app.get("/api/me", async (req) => ({ user: publicUser(await requireUser(req)) }));
+  app.get("/api/me", async (req) => ({ user: publicUser(await requireUser(db, req, now())) }));
 }
 
 function publicUser(u: { id: string; handle: string; accountAddress: string; signerKind: string; isDemo: boolean; perBetLimit: bigint; dailyLimit: bigint }) {

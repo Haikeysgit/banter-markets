@@ -1,6 +1,7 @@
 // Database schema. Money is bigint stroops (7 decimals); every timestamp is timestamptz.
 import {
   bigint,
+  bigserial,
   boolean,
   customType,
   integer,
@@ -92,6 +93,8 @@ export const markets = pgTable("markets", {
 
 export const messages = pgTable("messages", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** Insert order; timestamps can tie, this never does. */
+  seq: bigserial("seq", { mode: "number" }).notNull().unique(),
   circleId: uuid("circle_id").notNull().references(() => circles.id, { onDelete: "cascade" }),
   authorId: uuid("author_id").references(() => users.id),
   kind: messageKind("kind").notNull(),

@@ -8,6 +8,13 @@
       "when": 1797831895584,
       "tag": "0000_crazy_zemo",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797832753305,
+      "tag": "0001_sturdy_wendigo",
+      "breakpoints": true
     }
   ]
 }
