@@ -95,7 +95,7 @@ describe("player markets", () => {
   });
 
   it("own_goal_does_not_count_for_player", async () => {
-    // Kinsky (Spurs) put through his own net at Hull: that is not "Kinsky scores".
+    // Kinsky (Spurs) scored an own goal at Hull: that is not "Kinsky scores".
     expect(await outcome("hull-city|tottenham-hotspur|", { kind: "player_stat", player: p("Antonín Kinsky", "tottenham-hotspur"), stat: "goals", op: "gte", n: 1 })).toBe("no");
   });
 

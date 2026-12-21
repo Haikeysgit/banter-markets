@@ -1,0 +1,79 @@
+// Rule-based parser for when no LLM is available (spec, "Fallback with no LLM key"). It handles
+// the six spec patterns, light Pidgin ("Saka go score") included, and refuses opinion claims.
+import type { ParsedClaim, ParseResult } from "./claim.js";
+
+const NAME = "([A-Za-zÀ-ÿ'.\\- ]{2,40}?)";
+const WILL = "(?:will |to |go |gon |gonna |shall )?";
+const WHEN = "(?:\\s+(today|tonight|tomorrow|this weekend|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:mon|tues|wednes|thurs|fri|satur|sun)day))?";
+const VS = "\\s+(?:vs\\.?|v\\.?|versus|against)\\s+";
+
+const OPINION = /\b(best|better than|worse than|worst|overrated|underrated|goat|greatest|the truth|deserves?|world class|finished|washed)\b/i;
+
+function when(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const w = raw.toLowerCase().replace(/^on /, "");
+  if (w === "tonight") return "today";
+  if (w === "this weekend") return "saturday";
+  return w;
+}
+
+const tidy = (s: string) => s.trim().replace(/\s+/g, " ");
+const withWhen = (c: ParsedClaim, w: string | undefined): ParsedClaim => (w ? { ...c, when: w } : c);
+
+const COUNT_WORDS: Record<string, number> = { brace: 2, "hat-trick": 3, "hat trick": 3, hattrick: 3, "two": 2, "three": 3, "four": 4 };
+
+type Rule = { re: RegExp; build: (m: RegExpMatchArray) => ParsedClaim };
+
+const RULES: Rule[] = [
+  // <team> vs <team> over/under <n> goals
+  {
+    re: new RegExp(`^${NAME}${VS}${NAME}\\s+(over|under)\\s+(\\d+(?:\\.5)?)\\s+goals?${WHEN}$`, "i"),
+    build: (m) => {
+      const line = Number(m[4]);
+      const over = m[3].toLowerCase() === "over";
+      // Over 2.5 means 3+; under 2.5 means 2 or fewer; over 3 means 4+; under 3 means 2 or fewer.
+      return withWhen({ kind: "total_goals", team: tidy(m[1]), opponent: tidy(m[2]), op: over ? "gte" : "lte", n: over ? Math.floor(line) + 1 : Math.ceil(line) - 1 }, when(m[5]));
+    },
+  },
+  // <player> gets booked / carded
+  {
+    re: new RegExp(`^${NAME}\\s+(?:gets?|${WILL}get|${WILL}collect|collects?)\\s+(?:booked|carded|a card|a yellow(?: card)?|yellow(?: card)?)${WHEN}$`, "i"),
+    build: (m) => withWhen({ kind: "player_stat", player: tidy(m[1]), stat: "booked", op: "gte", n: 1 }, when(m[2])),
+  },
+  // <player> starts
+  {
+    re: new RegExp(`^${NAME}\\s+(?:starts|${WILL}start)${WHEN}$`, "i"),
+    build: (m) => withWhen({ kind: "player_starts", player: tidy(m[1]) }, when(m[2])),
+  },
+  // <player> scores <n>+ / <n> or more / a brace / a hat-trick
+  {
+    re: new RegExp(`^${NAME}\\s+(?:scores|${WILL}score)\\s+(?:(\\d+)\\s*(?:\\+|or more|goals? or more|plus)|(?:an? )?(brace|hat-trick|hat trick|hattrick)|(two|three|four)(?: goals)?)${WHEN}$`, "i"),
+    build: (m) => {
+      const n = m[2] ? Number(m[2]) : COUNT_WORDS[(m[3] ?? m[4]).toLowerCase()];
+      return withWhen({ kind: "player_stat", player: tidy(m[1]), stat: "goals", op: "gte", n }, when(m[5]));
+    },
+  },
+  // <player> will score
+  {
+    re: new RegExp(`^${NAME}\\s+(?:scores|${WILL}score)${WHEN}$`, "i"),
+    build: (m) => withWhen({ kind: "player_stat", player: tidy(m[1]), stat: "goals", op: "gte", n: 1 }, when(m[2])),
+  },
+  // <team> (will) beat / win against <team>
+  {
+    re: new RegExp(`^${NAME}\\s+${WILL}(?:beat|defeat|win against|win vs\\.?|win over|win)\\s+${NAME}${WHEN}$`, "i"),
+    build: (m) => withWhen({ kind: "team_win", team: tidy(m[1]), opponent: tidy(m[2]) }, when(m[3])),
+  },
+];
+
+export function fallbackParse(text: string): ParseResult {
+  const t = tidy(text.replace(/@banterai\b/gi, "").replace(/[!?.]+$/g, ""));
+  if (!t) return null;
+  if (OPINION.test(t) && /\b(is|are|was|be|dey)\b/i.test(t)) {
+    return { refuse: "That's an opinion, and football data can't settle it. Try something the match can prove, like \"Saka scores\" or \"Arsenal beat Chelsea\"." };
+  }
+  for (const r of RULES) {
+    const m = t.match(r.re);
+    if (m) return { claim: r.build(m) };
+  }
+  return null;
+}

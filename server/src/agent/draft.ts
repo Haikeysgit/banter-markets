@@ -1,0 +1,311 @@
+// Turns a parsed claim into a market draft: finds the real player or team and the match, builds
+// the exact rule people bet on, and picks the sources that will settle it. Anything it can't pin
+// down becomes one clarifying question or a refusal with the reason, never a guess.
+import { EntityIndex, type PlayerCandidate } from "../football/entityIndex.js";
+import { LEAGUES, leagueFor, sourcesFor } from "../football/leagues.js";
+import { findTeams, matchPlayer, normalize, teamName } from "../football/names.js";
+import type { Fixture, FootballProvider } from "../football/types.js";
+import type { MarketDraft } from "../markets/service.js";
+import { statFor, type MarketSpec, type MarketSubject, type Op, type PlayerRef, type PlayerStatName, type TeamStatName } from "../resolver/rules.js";
+import { PLAYER_STATS, TEAM_STATS, type ParsedClaim } from "./claim.js";
+import { openingOdds } from "./odds.js";
+
+const DAY = 86_400_000;
+/** Starting pot: 1,000 test USD for circle markets, 5,000 for Matchday (owner, 2026-12-18). */
+export const CIRCLE_LIQUIDITY = 10_000_000_000n;
+export const MATCHDAY_LIQUIDITY = 50_000_000_000n;
+
+export type DraftDeps = {
+  /** Fixtures for every covered league. */
+  espn: FootballProvider;
+  /** Premier League second source. */
+  fpl?: FootballProvider;
+  /** Every player the data knows around a date. */
+  players: (around: Date) => Promise<PlayerCandidate[]>;
+  /** How the same claim went in the subject's recent matches, newest first (for opening odds). */
+  history?: (spec: MarketSpec, teamKey: string, before: Date) => Promise<("yes" | "no")[]>;
+};
+
+export type DraftCtx = { userTz: string; nowUtc: Date; circleId: string | null; creatorId: string | null; matchday?: boolean };
+
+export type ChoiceOption = { label: string; name: string; teamKey: string };
+export type PendingChoice = { field: "player" | "team" | "opponent"; options: ChoiceOption[] };
+
+export type DraftOutcome = { draft: MarketDraft } | { clarify: string; pending: PendingChoice } | { refuse: string };
+
+const COVERED = (() => {
+  const names = LEAGUES.map((l) => l.name);
+  return `${names.slice(0, -1).join(", ")} and the ${names.at(-1)}`;
+})();
+
+// ---------- dates in the user's time zone ----------
+
+const localDate = (d: Date, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+const localWeekday = (d: Date, tz: string) => new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long" }).format(d).toLowerCase();
+const addDays = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+/** "Mon 21 Dec, 21:00 (Lagos time)". */
+export function localKickoff(d: Date, tz: string): string {
+  const day = new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short" }).format(d).replace(",", "");
+  const time = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+  const city = tz.split("/").at(-1)!.replace(/_/g, " ");
+  return `${day}, ${time} (${city} time)`;
+}
+
+/** The local day a "when" names, or undefined for "the next week". */
+function targetDay(when: string | undefined, now: Date, tz: string): string | undefined {
+  if (!when) return undefined;
+  const w = when.toLowerCase().trim();
+  const today = localDate(now, tz);
+  if (w === "today" || w === "tonight") return today;
+  if (w === "tomorrow") return addDays(today, 1);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(w)) return w;
+  const i = WEEKDAYS.indexOf(w);
+  if (i >= 0) {
+    const from = WEEKDAYS.indexOf(localWeekday(now, tz));
+    return addDays(today, (i - from + 7) % 7);
+  }
+  return undefined;
+}
+
+// ---------- names ----------
+
+/** Directory entries that are the same player under another spelling, grouped. */
+function groupPlayers(cands: PlayerCandidate[]): PlayerCandidate[][] {
+  const groups: PlayerCandidate[][] = [];
+  for (const c of [...cands].sort((a, b) => a.name.length - b.name.length)) {
+    const g = groups.find((g) => g[0].teamKey === c.teamKey && matchPlayer([{ name: g[0].name }], { name: c.name }) === 0);
+    if (g) g.push(c);
+    else groups.push([c]);
+  }
+  return groups;
+}
+
+type Resolved<T> = { ok: T } | { clarify: string; pending: PendingChoice } | { refuse: string };
+
+async function resolvePlayer(claim: ParsedClaim, ctx: DraftCtx, deps: DraftDeps, extraTeams: { key: string; name: string }[]): Promise<Resolved<PlayerRef>> {
+  const dir = await deps.players(ctx.nowUtc);
+  const idx = new EntityIndex(dir);
+  let cands = idx.resolvePlayer(claim.player!, ctx.nowUtc);
+  const hint = claim.team ? findTeams(claim.team, extraTeams) : [];
+  if (hint.length === 1) {
+    const onTeam = cands.filter((c) => c.teamKey === hint[0].key);
+    if (onTeam.length) cands = onTeam;
+  }
+  const groups = groupPlayers(cands);
+  if (!groups.length) return { refuse: `I can't find a player called "${claim.player}" in the ${COVERED}. Check the spelling?` };
+  if (groups.length > 1) {
+    const options = groups.slice(0, 4).map((g) => ({ label: `${g[0].name} (${teamName(g[0].teamKey)})`, name: g[0].name, teamKey: g[0].teamKey }));
+    return { clarify: `Which ${claim.player}: ${options.map((o) => o.label).join(" or ")}?`, pending: { field: "player", options } };
+  }
+  const chosen = groups[0][0];
+  // Every spelling of this player the sources use, so both can settle the market.
+  const aliases = dir
+    .filter((p) => p.teamKey === chosen.teamKey && normalize(p.name) !== normalize(chosen.name) && matchPlayer([{ name: chosen.name }], { name: p.name }) === 0)
+    .map((p) => p.name);
+  return { ok: { name: chosen.name, teamKey: chosen.teamKey, aliases: [...new Set(aliases)] } };
+}
+
+function resolveTeam(name: string, field: "team" | "opponent", extra: { key: string; name: string }[]): Resolved<string> {
+  const found = findTeams(name, extra);
+  if (!found.length) return { refuse: `I don't know a team called "${name}". I cover the ${COVERED}.` };
+  if (found.length > 1) {
+    const options = found.slice(0, 4).map((t) => ({ label: t.name, name: t.name, teamKey: t.key }));
+    return { clarify: `Which ${name}: ${options.map((o) => o.label).join(" or ")}?`, pending: { field, options } };
+  }
+  return { ok: found[0].key };
+}
+
+// ---------- the market itself ----------
+
+const STAT_LABEL: Record<string, [string, string]> = {
+  goals: ["goal", "goals"], assists: ["assist", "assists"], yellow: ["yellow card", "yellow cards"], red: ["red card", "red cards"],
+  own_goals: ["own goal", "own goals"], shots: ["shot", "shots"], shots_on_target: ["shot on target", "shots on target"],
+  fouls: ["foul", "fouls"], fouls_won: ["foul won", "fouls won"], offsides: ["offside", "offsides"], saves: ["save", "saves"],
+  minutes: ["minute played", "minutes played"], corners: ["corner", "corners"], possession: ["% possession", "% possession"],
+  tackles: ["tackle", "tackles"], passes: ["pass", "passes"], booked: ["card", "cards"],
+};
+
+const label = (stat: string, n: number) => (n === 1 ? STAT_LABEL[stat][0] : STAT_LABEL[stat][1]);
+/** "2+ goals", "exactly 2 goals", "2 or fewer goals". */
+const short = (op: Op, n: number, stat: string) => (op === "gte" ? `${n}+ ${label(stat, n)}` : op === "eq" ? `exactly ${n} ${label(stat, n)}` : `${n} or fewer ${label(stat, n)}`);
+/** "at least 2 goals", "exactly 2 goals", "at most 2 goals". */
+const words = (op: Op, n: number, stat: string) => `${op === "gte" ? "at least" : op === "eq" ? "exactly" : "at most"} ${n} ${label(stat, n)}`;
+
+function buildSpec(claim: ParsedClaim, f: Fixture, teamKey: string | undefined, player: PlayerRef | undefined): MarketSpec | { refuse: string } {
+  const op = (claim.op ?? "gte") as Op;
+  switch (claim.kind) {
+    case "team_win":
+    case "clean_sheet":
+      return { kind: claim.kind, teamKey: teamKey! };
+    case "draw":
+    case "both_teams_score":
+      return { kind: claim.kind };
+    case "scoreline": {
+      if (claim.teamGoals === undefined || claim.opponentGoals === undefined) return { refuse: "Tell me the exact score, like \"Arsenal 2-1 Chelsea\"." };
+      const home = teamKey === f.away.key ? claim.opponentGoals : claim.teamGoals;
+      const away = teamKey === f.away.key ? claim.teamGoals : claim.opponentGoals;
+      return { kind: "scoreline", home, away };
+    }
+    case "total_goals":
+      if (claim.n === undefined) return { refuse: "How many goals? Say something like \"over 2.5 goals\"." };
+      return { kind: "total_goals", op, n: claim.n };
+    case "team_stat": {
+      if (!claim.stat || !(TEAM_STATS as readonly string[]).includes(claim.stat)) return { refuse: "Which stat? Corners, shots, cards, fouls, offsides, saves, possession, tackles or passes." };
+      if (claim.n === undefined) return { refuse: `How many ${claim.stat}?` };
+      return { kind: "team_stat", teamKey: claim.matchTotal ? "both" : teamKey!, stat: claim.stat as TeamStatName, op, n: claim.n };
+    }
+    case "half_time":
+      return { kind: "half_time", result: claim.result === "draw" ? "draw" : teamKey! };
+    case "goal_before":
+      if (!claim.minute) return { refuse: "Before which minute?" };
+      return { kind: "goal_before", minute: claim.minute };
+    case "player_stat": {
+      const stat = claim.stat ?? "goals";
+      if (!(PLAYER_STATS as readonly string[]).includes(stat)) return { refuse: `"${stat}" isn't a player stat I can settle.` };
+      return { kind: "player_stat", player: player!, stat: stat as PlayerStatName, op, n: claim.n ?? 1 };
+    }
+    case "player_starts":
+    case "first_scorer":
+      return { kind: claim.kind, player: player! };
+  }
+}
+
+function describe(spec: MarketSpec, f: Fixture): { question: string; rule: string } {
+  const name = (k: string) => (k === f.home.key ? f.home.name : k === f.away.key ? f.away.name : teamName(k));
+  const other = (k: string) => (k === f.home.key ? f.away.name : f.home.name);
+  const match = `${f.home.name} v ${f.away.name}`;
+  const ninety = "in 90 minutes plus stoppage";
+  const noPlay = "Void if the player doesn't play.";
+  switch (spec.kind) {
+    case "team_win":
+      return { question: `Will ${name(spec.teamKey)} beat ${other(spec.teamKey)}?`, rule: `YES if ${name(spec.teamKey)} beat ${other(spec.teamKey)} ${ninety}. A draw is NO.` };
+    case "draw":
+      return { question: `Will ${match} end in a draw?`, rule: `YES if the score is level after 90 minutes plus stoppage.` };
+    case "scoreline":
+      return { question: `Will it finish ${f.home.name} ${spec.home}-${spec.away} ${f.away.name}?`, rule: `YES if the score after 90 minutes plus stoppage is exactly ${f.home.name} ${spec.home}-${spec.away} ${f.away.name}.` };
+    case "total_goals":
+      return { question: `Will ${match} have ${short(spec.op, spec.n, "goals")}?`, rule: `YES if the match has ${words(spec.op, spec.n, "goals")} ${ninety}, both teams together. Own goals count.` };
+    case "both_teams_score":
+      return { question: `Will both teams score in ${match}?`, rule: `YES if both teams score ${ninety}.` };
+    case "clean_sheet":
+      return { question: `Will ${name(spec.teamKey)} keep a clean sheet against ${other(spec.teamKey)}?`, rule: `YES if ${other(spec.teamKey)} don't score ${ninety}.` };
+    case "team_stat":
+      return spec.teamKey === "both"
+        ? { question: `Will ${match} have ${short(spec.op, spec.n, spec.stat)} in total?`, rule: `YES if both teams together have ${words(spec.op, spec.n, spec.stat)} ${ninety}.` }
+        : { question: `Will ${name(spec.teamKey)} have ${short(spec.op, spec.n, spec.stat)} against ${other(spec.teamKey)}?`, rule: `YES if ${name(spec.teamKey)} have ${words(spec.op, spec.n, spec.stat)} ${ninety}.` };
+    case "half_time":
+      return spec.result === "draw"
+        ? { question: `Will ${match} be level at half time?`, rule: "YES if the score is level at half time." }
+        : { question: `Will ${name(spec.result)} lead at half time against ${other(spec.result)}?`, rule: `YES if ${name(spec.result)} lead at half time.` };
+    case "goal_before":
+      return { question: `Will there be a goal before minute ${spec.minute} in ${match}?`, rule: `YES if either team scores before minute ${spec.minute} of the match clock. Stoppage time counts at minute 45 or 90.` };
+    case "player_starts":
+      return { question: `Will ${spec.player.name} start against ${other(spec.player.teamKey)}?`, rule: `YES if ${spec.player.name} is in the starting XI. NO if on the bench or not in the squad.` };
+    case "first_scorer":
+      return { question: `Will ${spec.player.name} score the first goal in ${match}?`, rule: `YES if ${spec.player.name} scores the first goal of the match ${ninety}. Own goals are skipped. ${noPlay}` };
+    case "player_stat": {
+      const p = spec.player.name;
+      const vs = `against ${other(spec.player.teamKey)}`;
+      if (spec.stat === "goals") {
+        const q = spec.op === "gte" && spec.n === 1 ? `Will ${p} score ${vs}?` : `Will ${p} score ${short(spec.op, spec.n, "goals")} ${vs}?`;
+        return { question: q, rule: `YES if ${p} scores ${words(spec.op, spec.n, "goals")} ${ninety}. Penalties count, own goals don't. ${noPlay}` };
+      }
+      if (spec.stat === "booked") {
+        return { question: `Will ${p} get booked ${vs}?`, rule: `YES if ${p} gets a yellow or red card ${ninety}. ${noPlay}` };
+      }
+      return { question: `Will ${p} have ${short(spec.op, spec.n, spec.stat)} ${vs}?`, rule: `YES if ${p} has ${words(spec.op, spec.n, spec.stat)} ${ninety}. ${noPlay}` };
+    }
+  }
+}
+
+const SOURCE_NAME = { espn: "ESPN", fpl: "Fantasy Premier League" } as const;
+
+export async function draftMarket(claim: ParsedClaim, ctx: DraftCtx, deps: DraftDeps): Promise<DraftOutcome> {
+  const now = ctx.nowUtc;
+  const day = targetDay(claim.when, now, ctx.userTz);
+  const from = day ? new Date(Math.max(now.getTime(), Date.parse(`${day}T00:00:00Z`) - DAY)) : now;
+  const to = day ? new Date(Date.parse(`${day}T00:00:00Z`) + 2 * DAY) : new Date(now.getTime() + 7 * DAY);
+  const upcoming = (await deps.espn.getFixtures(from, to)).filter(
+    (f) => f.status === "scheduled" && f.kickoffUtc > now && leagueFor(f.league) && (!day || localDate(f.kickoffUtc, ctx.userTz) === day),
+  );
+  const extraTeams = upcoming.flatMap((f) => [f.home, f.away]);
+
+  // Who the claim is about.
+  const isPlayer = claim.kind === "player_stat" || claim.kind === "player_starts" || claim.kind === "first_scorer";
+  let player: PlayerRef | undefined;
+  let teamKey: string | undefined;
+  let opponentKey: string | undefined;
+  if (isPlayer) {
+    if (!claim.player) return { refuse: "Which player?" };
+    const r = await resolvePlayer(claim, ctx, deps, extraTeams);
+    if (!("ok" in r)) return r;
+    player = r.ok;
+    teamKey = player.teamKey;
+  } else {
+    if (!claim.team && !claim.opponent) return { refuse: "Which match? Name a team." };
+    if (claim.team) {
+      const r = resolveTeam(claim.team, "team", extraTeams);
+      if (!("ok" in r)) return r;
+      teamKey = r.ok;
+    }
+    if (claim.opponent) {
+      const r = resolveTeam(claim.opponent, "opponent", extraTeams);
+      if (!("ok" in r)) return r;
+      opponentKey = r.ok;
+    }
+    if (!teamKey) [teamKey, opponentKey] = [opponentKey, undefined];
+  }
+  const side = (f: Fixture, k: string) => f.home.key === k || f.away.key === k;
+  const f = upcoming
+    .filter((x) => side(x, teamKey!) && (!opponentKey || side(x, opponentKey)))
+    .sort((a, b) => a.kickoffUtc.getTime() - b.kickoffUtc.getTime())[0];
+  if (!f) {
+    const who = opponentKey ? `${teamName(teamKey!)} v ${teamName(opponentKey)}` : `${teamName(teamKey!)} match`;
+    const span = day ? `on ${localKickoff(new Date(`${day}T12:00:00Z`), ctx.userTz).split(",")[0]}` : "in the next 7 days";
+    return { refuse: `No ${who} ${span} in the ${COVERED}.` };
+  }
+
+  const spec = buildSpec(claim, f, teamKey, player);
+  if ("refuse" in spec) return spec;
+  const league = leagueFor(f.league)!;
+  const sources = sourcesFor(league.id, statFor(spec));
+  if (!sources.length) return { refuse: `Our ${league.name} data doesn't carry that stat, so I can't settle it. Try goals, cards or the result.` };
+
+  const providerIds: MarketSubject["fixture"]["providerIds"] = { espn: f.providerIds.espn };
+  if (sources.includes("fpl")) {
+    const twin = deps.fpl && (await deps.fpl.getFixtures(new Date(f.kickoffUtc.getTime() - DAY), new Date(f.kickoffUtc.getTime() + DAY))).find((x) => x.key === f.key);
+    if (!twin) return { refuse: `I couldn't confirm ${f.home.name} v ${f.away.name} with our second source yet. Try again in a bit.` };
+    providerIds.fpl = twin.providerIds.fpl;
+  }
+
+  const { question, rule } = describe(spec, f);
+  const settledBy = sources.map((s) => SOURCE_NAME[s]).join(" and ");
+  const ruleText = `${rule} Extra time and penalty shootouts don't count. Match: ${f.home.name} v ${f.away.name}, ${localKickoff(f.kickoffUtc, ctx.userTz)}. Void if the match is postponed or abandoned. Settled by ${settledBy}.`;
+
+  let p0Bps = 5000;
+  if (deps.history && spec.kind !== "scoreline") {
+    try {
+      p0Bps = openingOdds(await deps.history(spec, teamKey!, f.kickoffUtc));
+    } catch {
+      p0Bps = 5000; // odds are a starting point; missing history never blocks a market
+    }
+  }
+
+  const subject: MarketSubject = { fixture: { key: f.key, league: f.league, providerIds, kickoffUtc: f.kickoffUtc.toISOString() }, spec };
+  return {
+    draft: {
+      circleId: ctx.circleId,
+      creatorId: ctx.creatorId,
+      question,
+      kind: spec.kind,
+      subject,
+      ruleText,
+      sourceMode: sources.length >= 2 ? "dual" : "single",
+      closeAt: f.kickoffUtc,
+      liquidity: ctx.matchday ? MATCHDAY_LIQUIDITY : CIRCLE_LIQUIDITY,
+      p0Bps,
+    },
+  };
+}

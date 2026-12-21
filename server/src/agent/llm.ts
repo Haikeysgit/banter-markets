@@ -1,0 +1,152 @@
+// Free-tier LLMs for reading claims (spec D18): Groq first, then Gemini. Answers are validated
+// before use; anything malformed is ignored. A provider that hits its quota is skipped until the
+// next hour, and when none is left the caller uses the rule-based parser.
+import { z } from "zod";
+
+import { ClaimSchema, type ParseCtx, type ParseResult, type ParsedClaim } from "./claim.js";
+
+export type LlmProviderConfig = { name: "groq" | "gemini"; apiKey: string; model: string };
+
+const Answer = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("claim"), claim: ClaimSchema, edit: z.boolean().optional() }),
+  z.object({ type: z.literal("clarify"), message: z.string().min(1).max(300) }),
+  z.object({ type: z.literal("refuse"), message: z.string().min(1).max(300) }),
+  z.object({ type: z.literal("none") }),
+]);
+
+export const SYSTEM_PROMPT = `You are BanterAI, the market maker in a football group chat used mostly by Nigerian friends.
+Read ONE chat message and reply with JSON only.
+
+If the message is a claim that football match data can settle, reply
+{"type":"claim","claim":{...},"edit":false}
+Claim fields (leave out anything not said):
+- kind: one of team_win, draw, scoreline, total_goals, both_teams_score, clean_sheet, team_stat, half_time, player_stat, player_starts, first_scorer, goal_before
+- player: player name as written ("Saka")
+- team: the team the claim is about ("Man City"); for player claims, the player's team only if the message says it
+- opponent: the other team, if named
+- stat: for player_stat one of goals, assists, booked, yellow, red, own_goals, shots, shots_on_target, fouls, fouls_won, offsides, saves, minutes; for team_stat one of corners, shots, shots_on_target, fouls, offsides, yellow, red, saves, possession, tackles, passes
+- op: "gte" (at least), "eq" (exactly) or "lte" (at most); n: whole number
+- teamGoals, opponentGoals: for scoreline, goals of team and opponent ("Arsenal win 2-1" is 2 and 1)
+- matchTotal: true when a team_stat counts both teams together ("10+ corners in the match")
+- result: for half_time, "team" (team leads at the break) or "draw"
+- minute: for goal_before, the minute ("goal before 10 minutes" is 10)
+- when: "today", "tomorrow", a weekday like "saturday", or YYYY-MM-DD; leave out if not said
+Rules: "over 2.5 goals" is op gte n 3; "under 2.5" is op lte n 2; "brace" is 2 goals, "hat-trick" 3;
+"to score" alone is goals gte 1; "booked"/"carded"/"collect yellow" is stat booked gte 1; "keep a clean sheet" is clean_sheet;
+"both teams to score"/"BTTS"/"GG" is both_teams_score; "win" with no opponent is team_win without opponent;
+Pidgin: "go" means will ("Saka go score"), "dey" can mean is, "no go" means will not.
+A claim that something will NOT happen ("Saka no go score") is the same market: give the positive claim.
+
+If the message edits the current claim given below ("make it 2+", "Chelsea, not Arsenal", "second half"),
+reply with the whole updated claim and "edit":true.
+If it is a football claim but the match or player is unclear, reply {"type":"clarify","message":"<one short question>"}.
+If it is an opinion or something match data can't settle ("Saka is the best", "Arsenal will win the league"), reply
+{"type":"refuse","message":"<one short playful line suggesting a claim the data can settle>"}.
+Otherwise (chat, questions, jokes) reply {"type":"none"}.`;
+
+/** Keep only set fields: LLMs often send nulls for fields they don't use. */
+function dropEmpty(v: unknown): unknown {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+  return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null && x !== undefined && x !== "").map(([k, x]) => [k, dropEmpty(x)]));
+}
+
+const nextHour = (d: Date) => new Date(Math.floor(d.getTime() / 3_600_000) * 3_600_000 + 3_600_000);
+
+export class LlmChain {
+  private pausedUntil = new Map<string, Date>();
+
+  constructor(
+    private providers: LlmProviderConfig[],
+    private fetchFn: typeof fetch = fetch,
+    private now: () => Date = () => new Date(),
+  ) {}
+
+  /** Whether any provider can be asked right now. */
+  available(): boolean {
+    return this.providers.some((p) => this.ready(p));
+  }
+
+  private ready(p: LlmProviderConfig) {
+    const until = this.pausedUntil.get(p.name);
+    return !until || this.now() >= until;
+  }
+
+  /** The answer, or undefined when no provider could give a valid one. */
+  async parse(text: string, ctx: ParseCtx, current?: ParsedClaim): Promise<(ParseResult & {}) | null | undefined> {
+    const local = new Intl.DateTimeFormat("en-GB", { timeZone: ctx.userTz, weekday: "long", year: "numeric", month: "2-digit", day: "2-digit" }).format(ctx.nowUtc);
+    const user = JSON.stringify({ message: text, today: local, ...(current ? { currentClaim: current } : {}) });
+    for (const p of this.providers) {
+      if (!this.ready(p)) continue;
+      let raw: string | undefined;
+      try {
+        raw = await this.ask(p, user);
+      } catch {
+        continue; // network trouble: try the next provider
+      }
+      if (raw === undefined) continue;
+      let json: unknown;
+      try {
+        json = dropEmpty(JSON.parse(raw));
+      } catch {
+        continue;
+      }
+      const a = Answer.safeParse(json);
+      if (!a.success) continue;
+      const ans = a.data;
+      if (ans.type === "claim") return { claim: ans.claim, ...(ans.edit ? { edit: true } : {}) } as ParseResult;
+      if (ans.type === "clarify") return { clarify: ans.message };
+      if (ans.type === "refuse") return { refuse: ans.message };
+      return null;
+    }
+    return undefined;
+  }
+
+  /** The model's text, or undefined after a refusal by the API (quota pauses the provider). */
+  private async ask(p: LlmProviderConfig, user: string): Promise<string | undefined> {
+    const signal = AbortSignal.timeout(15_000);
+    const res =
+      p.name === "groq"
+        ? await this.fetchFn("https://api.groq.com/openai/v1/chat/completions", {
+            method: "POST",
+            signal,
+            headers: { authorization: `Bearer ${p.apiKey}`, "content-type": "application/json" },
+            body: JSON.stringify({
+              model: p.model,
+              temperature: 0,
+              response_format: { type: "json_object" },
+              messages: [
+                { role: "system", content: SYSTEM_PROMPT },
+                { role: "user", content: user },
+              ],
+            }),
+          })
+        : await this.fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(p.model)}:generateContent`, {
+            method: "POST",
+            signal,
+            headers: { "x-goog-api-key": p.apiKey, "content-type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+              contents: [{ role: "user", parts: [{ text: user }] }],
+              generationConfig: { temperature: 0, responseMimeType: "application/json" },
+            }),
+          });
+    if (res.status === 429) {
+      this.pausedUntil.set(p.name, nextHour(this.now()));
+      return undefined;
+    }
+    if (!res.ok) return undefined;
+    const body = await res.json();
+    return p.name === "groq" ? body?.choices?.[0]?.message?.content : body?.candidates?.[0]?.content?.parts?.[0]?.text;
+  }
+}
+
+/** Providers from the environment, in AGENT_PROVIDERS order; those without a key are left out. */
+export function llmFromEnv(env: Record<string, string | undefined>, fetchFn: typeof fetch = fetch): LlmChain {
+  const order = (env.AGENT_PROVIDERS ?? "groq,gemini").split(",").map((s) => s.trim());
+  const list: LlmProviderConfig[] = [];
+  for (const name of order) {
+    if (name === "groq" && env.GROQ_API_KEY) list.push({ name, apiKey: env.GROQ_API_KEY, model: env.AGENT_MODEL_GROQ ?? "llama-3.3-70b-versatile" });
+    if (name === "gemini" && env.GEMINI_API_KEY) list.push({ name, apiKey: env.GEMINI_API_KEY, model: env.AGENT_MODEL_GEMINI ?? "gemini-2.5-flash" });
+  }
+  return new LlmChain(list, fetchFn);
+}

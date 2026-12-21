@@ -56,8 +56,8 @@ describe("providers", () => {
   });
 
   it("espn_and_fpl_names_link_for_every_player_who_played", async () => {
-    // ESPN says "Bruno Fernandes", FPL "Bruno Borges Fernandes"; ESPN "Rayan", FPL lists his full
-    // name with "Rayan" as the short name. Settlement must find the same man in both.
+    // ESPN says "Bruno Fernandes", FPL "Bruno Borges Fernandes"; ESPN "Rayan", FPL lists the full
+    // name with "Rayan" as the short name. Settlement must find the same player in both.
     const range = [new Date("2026-12-05T00:00:00Z"), new Date("2026-12-14T23:59:59Z")] as const;
     const fplFixtures = await fpl.getFixtures(...range);
     let linked = 0;
@@ -72,7 +72,7 @@ describe("providers", () => {
           continue;
         }
         const other = fp.filter((p) => p.teamKey === ep.teamKey)[i];
-        // Same man: both sources agree on what he did.
+        // Same player: both sources agree on what happened.
         expect({ who: ep.name, goals: other.goals, red: other.red, played: other.played }).toEqual({ who: ep.name, goals: ep.goals, red: ep.red, played: true });
         linked++;
       }

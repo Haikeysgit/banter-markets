@@ -5,7 +5,7 @@
 // - Only 90 minutes plus stoppage count. Extra time and shootouts never do.
 // - Penalties count as goals. Own goals never count for the player who scored them.
 // - Postponed or abandoned matches void every market.
-// - A player who didn't get on the pitch voids markets on what he does; "starts" is simply NO.
+// - A player who didn't get on the pitch voids markets on their stats; "starts" is simply NO.
 // - Anything the data can't answer for sure is UNKNOWN, never a guess: unfinished matches, a stat
 //   the source doesn't carry, a player name that doesn't match exactly one player, events that
 //   don't add up to the final score.
@@ -15,7 +15,7 @@ import type { Fixture, MatchEvent, MatchStats, PlayerStat, TeamStat } from "../f
 
 export type Outcome = "yes" | "no" | "void" | "unknown";
 export type Op = "gte" | "eq" | "lte";
-/** A player as the market names him; aliases are other sources' spellings of the same man. */
+/** A player as the market names them; aliases are other sources' spellings of the same player. */
 export type PlayerRef = { name: string; teamKey: string; aliases?: string[] };
 
 export type TeamStatName =

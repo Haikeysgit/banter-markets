@@ -161,6 +161,19 @@ export const chainCursors = pgTable("chain_cursors", {
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
+/**
+ * BanterAI's memory for one circle (spec, "Name and memory"): the claim it is working on, any
+ * question it asked, and the draft card. Ends when the market is created, on "Not now", or after
+ * 30 minutes idle.
+ */
+export const agentState = pgTable("agent_state", {
+  circleId: uuid("circle_id").primaryKey().references(() => circles.id, { onDelete: "cascade" }),
+  claim: jsonb("claim").notNull(),
+  pending: jsonb("pending"),
+  marketId: uuid("market_id").references(() => markets.id, { onDelete: "set null" }),
+  updatedAt: ts("updated_at").notNull(),
+});
+
 export const fxRates = pgTable("fx_rates", {
   id: uuid("id").primaryKey().defaultRandom(),
   source: text("source").notNull(),

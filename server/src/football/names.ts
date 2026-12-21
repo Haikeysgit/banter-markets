@@ -112,3 +112,8 @@ export function matchPlayer(players: { name: string; shortName?: string }[], wan
   }
   return undefined;
 }
+
+/** Display name for a canonical team key ("manchester-city" -> "Manchester City"). */
+export function teamName(key: string): string {
+  return TEAMS.find((t) => t.key === key)?.name ?? key.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+}

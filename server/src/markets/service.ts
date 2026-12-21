@@ -65,6 +65,16 @@ export async function insertDraft(db: Db, d: MarketDraft): Promise<Market> {
   return m;
 }
 
+/** Rewrite a draft that hasn't been created yet (a follow-up edit). Returns undefined if it went live. */
+export async function replaceDraft(db: Db, id: string, d: MarketDraft): Promise<Market | undefined> {
+  const [m] = await db
+    .update(markets)
+    .set({ ...d, metaHash: metaHash(d) })
+    .where(and(eq(markets.id, id), eq(markets.status, "draft")))
+    .returning();
+  return m;
+}
+
 async function loadMarket(db: Db, id: string): Promise<Market> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(404, "No such market.");
   const [m] = await db.select().from(markets).where(eq(markets.id, id));
