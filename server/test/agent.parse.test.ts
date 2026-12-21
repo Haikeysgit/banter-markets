@@ -272,6 +272,16 @@ describe("LLM providers", () => {
     expect(llmFromEnv(env).models()).toEqual(["groq:openai/gpt-oss-120b", "groq:qwen/qwen3.8-27b", "gemini:gemini-3.5-flash-lite"]);
   });
 
+  it("llm_never_invents_a_day_nobody_said", async () => {
+    // Seen live: "Saka will score" came back with when = today, so BanterAI looked only at today.
+    const withDay = (when: string) => JSON.stringify({ type: "claim", claim: { kind: "player_stat", player: "Saka", stat: "goals", op: "gte", n: 1, when } });
+    const chain = (when: string) => new LlmChain([{ name: "groq", apiKey: "k", model: "m" }], (async () => ok(withDay(when))) as typeof fetch);
+    expect(await chain("2026-12-21").parse("Saka will score", { userTz: TZ, nowUtc: NOW })).toEqual({ claim: { kind: "player_stat", player: "Saka", stat: "goals", op: "gte", n: 1 } });
+    expect(await chain("today").parse("Saka will score today", { userTz: TZ, nowUtc: NOW })).toMatchObject({ claim: { when: "today" } });
+    expect(await chain("saturday").parse("Saka scores this weekend", { userTz: TZ, nowUtc: NOW })).toMatchObject({ claim: { when: "saturday" } });
+    expect(await chain("2026-12-26").parse("Saka scores on Boxing Day", { userTz: TZ, nowUtc: NOW })).toMatchObject({ claim: { when: "2026-12-26" } });
+  });
+
   it("invalid_llm_answer_is_not_trusted", async () => {
     const bad = JSON.stringify({ type: "claim", claim: { kind: "player_stat", player: "Saka", stat: "goals", op: "gte", n: -4 } });
     const chain = new LlmChain([{ name: "groq", apiKey: "k", model: "m" }], (async () => ok(bad)) as typeof fetch);

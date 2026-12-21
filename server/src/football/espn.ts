@@ -55,7 +55,9 @@ export class EspnProvider implements FootballProvider {
     const out: Fixture[] = [];
     for (let d = new Date(Date.UTC(fromUtc.getUTCFullYear(), fromUtc.getUTCMonth(), fromUtc.getUTCDate())); d <= toUtc; d = new Date(d.getTime() + DAY_MS)) {
       for (const league of this.leagues) {
-        const sb = await this.fetchJson(`${BASE}/${league}/scoreboard?dates=${ymd(d)}`, { ttlMs: 60_000 });
+        // Today's and past days change minute to minute; future days rarely do.
+        const future = d.getTime() > Date.now() + DAY_MS;
+        const sb = await this.fetchJson(`${BASE}/${league}/scoreboard?dates=${ymd(d)}`, { ttlMs: future ? 600_000 : 60_000 });
         for (const ev of sb?.events ?? []) {
           const f = this.toFixture(league, ev);
           if (f.kickoffUtc >= fromUtc && f.kickoffUtc <= toUtc) out.push(f);

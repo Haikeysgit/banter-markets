@@ -22,3 +22,6 @@ Thumbs.db
 /spikes/
 .impeccable/hook.cache.json
 /contracts/*/test_snapshots/
+
+# Local tool settings: never committed
+.claude/

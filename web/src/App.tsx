@@ -3,7 +3,8 @@ import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from "re
 
 import { Toaster } from "./components";
 import { Icon, IconSprite, type IconName } from "./icons";
-import { LiveProvider, useMe } from "./lib/data";
+import { CircleCrest } from "./components";
+import { LiveProvider, useCircles, useMe } from "./lib/data";
 import { Chat } from "./screens/Chat";
 import { Circles } from "./screens/Circles";
 import { Home } from "./screens/Home";
@@ -29,6 +30,37 @@ function Private({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** Laptop right panel: what's live in your circles. */
+function SidePanel() {
+  const circles = useCircles();
+  const live = (circles.data ?? []).filter((c) => c.liveMarkets > 0);
+  return (
+    <aside className="side" aria-label="Live">
+      <div className="h2" style={{ marginTop: 0 }}>
+        Live in your circles
+      </div>
+      {live.length ? (
+        <div className="card list">
+          {live.map((c) => (
+            <NavLink className="li" key={c.id} to={`/c/${c.id}`}>
+              <CircleCrest name={c.name} />
+              <span className="grow">
+                <b>{c.name}</b>
+              </span>
+              <span className="pill">{c.liveMarkets} live</span>
+            </NavLink>
+          ))}
+        </div>
+      ) : (
+        <div className="card empty">
+          <b>No live markets yet</b>
+          <p>Tag @BanterAI with a claim in any circle to start one.</p>
+        </div>
+      )}
+    </aside>
+  );
+}
+
 function Shell({ children }: { children: ReactNode }) {
   const loc = useLocation();
   // The tab bar gives way to the composer inside a circle chat.
@@ -50,6 +82,7 @@ function Shell({ children }: { children: ReactNode }) {
         ))}
       </nav>
       <main className="main">{children}</main>
+      <SidePanel />
       {!inChat && (
         <nav className="tabs" aria-label="Main">
           {NAV.map((n) => (

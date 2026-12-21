@@ -57,6 +57,7 @@ export type CircleSummary = {
   inviteCode: string;
   ownerId: string;
   isDemo: boolean;
+  agentListens: boolean;
   members: number;
   liveMarkets: number;
   lastMessage: Message | null;
@@ -79,6 +80,8 @@ export type MarketCard = {
   yesBps: number;
   pot: string;
   whoIsIn: { handle: string; side: "yes" | "no"; amount: string }[];
+  betCount: number;
+  recentBets: { handle: string; side: "yes" | "no"; amount: string; at: string }[];
   mine: { yes: { paidIn: string; payout: string }; no: { paidIn: string; payout: string } };
 };
 

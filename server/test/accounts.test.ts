@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { loadConfig } from "../src/config.js";
@@ -96,5 +97,9 @@ describe("config", () => {
     const c = loadConfig({});
     expect(c.port).toBe(8787);
     expect(c.databaseUrl).toBeUndefined();
+    // Paths resolve from the repo root, whichever folder the server is started from.
+    const root = new URL("../../", import.meta.url);
+    expect(c.dataDir).toBe(fileURLToPath(new URL(".data", root)));
+    expect(c.deploymentsFile).toBe(fileURLToPath(new URL("deployments/testnet.json", root)));
   });
 });

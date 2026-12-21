@@ -165,6 +165,12 @@ describe("markets", () => {
       { handle: "ada", side: "yes", amount: String(40n * USD) },
       { handle: "tunde", side: "no", amount: String(10n * USD) },
     ]);
+    // The chat shows the latest few bets, newest last, and folds the rest (owner, 2026-12-21).
+    expect(card.betCount).toBe(2);
+    expect(card.recentBets).toEqual([
+      { handle: "tunde", side: "no", amount: String(10n * USD), at: expect.any(String) },
+      { handle: "ada", side: "yes", amount: String(40n * USD), at: expect.any(String) },
+    ]);
     // "You: NO $10.00 · pays $26.32"
     expect(card.mine).toEqual({ yes: { paidIn: "0", payout: "0" }, no: { paidIn: String(10n * USD), payout: String(2632n * USD / 100n) } });
     const single = await h.app.inject({ method: "GET", url: `/api/markets/${h.draft.id}`, headers: { cookie: ada.cookie } });

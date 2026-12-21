@@ -162,6 +162,8 @@ async function card(db: Db, m: Market, viewerId: string) {
     yesBps: rows.length ? rows[rows.length - 1].yesBpsAfter : m.p0Bps,
     pot: pot.toString(),
     whoIsIn: whoIsIn.map((w) => ({ handle: w.handle, side: w.side, amount: w.amount.toString() })),
+    betCount: rows.length,
+    recentBets: rows.slice(-3).map((r) => ({ handle: r.handle, side: r.side, amount: r.amount.toString(), at: r.at.toISOString() })),
     mine: { yes: side("yes"), no: side("no") },
   };
 }

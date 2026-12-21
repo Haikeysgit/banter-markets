@@ -1,13 +1,18 @@
 // Runtime configuration. Production refuses to start without its database and keys.
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
+
+/** The repo root, so local paths work whichever folder the server starts from. */
+const ROOT = new URL("../../", import.meta.url);
+const fromRoot = (p: string) => fileURLToPath(new URL(p, ROOT));
 
 const Env = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(8787),
   DATABASE_URL: z.string().min(1).optional(),
-  BANTER_DATA_DIR: z.string().default(".data"),
+  BANTER_DATA_DIR: z.string().default(fromRoot(".data")),
   BANTER_KEYS: z.string().min(1).optional(),
-  DEPLOYMENTS_FILE: z.string().default("deployments/testnet.json"),
+  DEPLOYMENTS_FILE: z.string().default(fromRoot("deployments/testnet.json")),
   /** Where the web app is served; passkeys are bound to this site. */
   WEB_ORIGIN: z.string().url().default("http://localhost:5173"),
 });

@@ -2,6 +2,7 @@
 import { Address, Keypair, nativeToScVal } from "@stellar/stellar-sdk";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { buildApp } from "./app.js";
 import { Indexer } from "./chain/indexer.js";
@@ -29,7 +30,8 @@ import { llmFromEnv } from "./agent/llm.js";
 import { buildPlayerDirectory, type PlayerCandidate } from "./football/entityIndex.js";
 
 // Local runs read server/.env (LLM keys); hosts set real environment variables instead.
-if (existsSync(".env")) process.loadEnvFile(".env");
+const ENV_FILE = fileURLToPath(new URL("../.env", import.meta.url));
+if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 const config = loadConfig();
 const { db } = await createDb({ url: config.databaseUrl, dir: join(config.dataDir, "pglite") });
 const keys = config.keysJson
@@ -48,15 +50,28 @@ const ctx: onchain.ChainCtx = {
 };
 // Football data, shared by BanterAI and the resolver. At most one request a second per source:
 // these are free, unofficial APIs.
-const espn = new EspnProvider(liveFetch(new RateLimiter(1, 5)));
+const espn = new EspnProvider(liveFetch(new RateLimiter(4, 8)));
 const fpl = new FplProvider(liveFetch(new RateLimiter(1, 5)));
 
-// Every player the data knows, rebuilt every 6 hours (it costs many requests).
-let directory: { at: number; players: PlayerCandidate[] } | undefined;
-const players = async (around: Date) => {
-  if (!directory || Date.now() - directory.at > 6 * 3_600_000) directory = { at: Date.now(), players: await buildPlayerDirectory(fpl, espn, around) };
-  return directory.players;
-};
+// Every player the data knows, built in the background at start and every 6 hours, so BanterAI
+// never makes a chat wait for it. Until the first build finishes, a draft waits for that one build.
+let directory: PlayerCandidate[] | undefined;
+let building: Promise<PlayerCandidate[]> | undefined;
+const rebuildDirectory = () =>
+  (building = buildPlayerDirectory(fpl, espn, new Date())
+    .then((d) => (directory = d))
+    .catch((e) => {
+      console.error("player directory build failed", e);
+      return directory ?? [];
+    }));
+void rebuildDirectory();
+setInterval(() => void rebuildDirectory(), 6 * 3_600_000);
+const players = async () => directory ?? (await building!);
+
+// Keep the next week's fixtures warm so drafting a market doesn't wait on dozens of requests.
+const warmFixtures = () => espn.getFixtures(new Date(), new Date(Date.now() + 7 * 86_400_000)).catch((e) => console.error("fixture warm-up failed", e));
+void warmFixtures();
+setInterval(() => void warmFixtures(), 10 * 60_000);
 
 const odds = {
   quote: (id: Buffer, side: onchain.Side, amount: bigint) => onchain.quote(ctx, id, side, amount),

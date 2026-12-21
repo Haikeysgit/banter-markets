@@ -11,7 +11,14 @@ export const MAX_MEMBERS = 50;
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 const inviteCode = () => Array.from({ length: 10 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
 
-export async function createCircle(db: Db, ownerId: string, rawName: string) {
+export async function setAgentListens(db: Db, actorId: string, circleId: string, on: boolean) {
+  const [circle] = await db.select().from(circles).where(eq(circles.id, circleId));
+  if (!circle) throw new HttpError(404, "No such circle.");
+  if (circle.ownerId !== actorId) throw new HttpError(403, "Only the circle's owner can change this.");
+  await db.update(circles).set({ agentListens: on }).where(eq(circles.id, circleId));
+}
+
+export async function createCircle(db: Db, ownerId: string, rawName: string, agentListens = true) {
   const name = rawName.trim().replace(/\s+/g, " ");
   if (name.length < 3 || name.length > 40) throw new HttpError(400, "Circle names are 3 to 40 characters.");
   const mine = await db
@@ -20,7 +27,7 @@ export async function createCircle(db: Db, ownerId: string, rawName: string) {
     .where(and(eq(circles.ownerId, ownerId), sql`lower(${circles.name}) = ${name.toLowerCase()}`));
   if (mine.length) throw new HttpError(409, "You already have a circle with that name.");
   return db.transaction(async (tx) => {
-    const [circle] = await tx.insert(circles).values({ name, inviteCode: inviteCode(), ownerId }).returning();
+    const [circle] = await tx.insert(circles).values({ name, inviteCode: inviteCode(), ownerId, agentListens }).returning();
     await tx.insert(circleMembers).values({ circleId: circle.id, userId: ownerId, role: "owner" });
     return circle;
   });
@@ -152,7 +159,7 @@ export async function postAgentMessage(db: Db, hub: Hub, circleId: string, body:
 /** The circles a user belongs to, with member count and last message, most recent first. */
 export async function myCircles(db: Db, userId: string, now: Date) {
   const mine = await db
-    .select({ id: circles.id, name: circles.name, inviteCode: circles.inviteCode, ownerId: circles.ownerId, isDemo: circles.isDemo })
+    .select({ id: circles.id, name: circles.name, inviteCode: circles.inviteCode, ownerId: circles.ownerId, isDemo: circles.isDemo, agentListens: circles.agentListens })
     .from(circleMembers)
     .innerJoin(circles, eq(circles.id, circleMembers.circleId))
     .where(eq(circleMembers.userId, userId));

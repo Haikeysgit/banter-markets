@@ -6,7 +6,7 @@ import { HttpError } from "../accounts/service.js";
 import type { Db } from "../db/client.js";
 import type { AgentHook } from "../app.js";
 import type { Hub } from "../stream/hub.js";
-import { createCircle, joinCircle, leaveCircle, listMembers, listMessages, myCircles, postMessage, removeMember } from "./service.js";
+import { createCircle, joinCircle, setAgentListens, leaveCircle, listMembers, listMessages, myCircles, postMessage, removeMember } from "./service.js";
 
 export function circleRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now: () => Date; agent?: AgentHook }) {
   const { db, hub, now } = deps;
@@ -15,11 +15,19 @@ export function circleRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now
   app.get("/api/circles", async (req) => ({ circles: await myCircles(db, (await user(req)).id, now()) }));
 
   app.post("/api/circles", async (req, reply) => {
-    const body = z.object({ name: z.string() }).safeParse(req.body);
+    const body = z.object({ name: z.string(), agentListens: z.boolean().optional() }).safeParse(req.body);
     if (!body.success) throw new HttpError(400, "A circle needs a name.");
-    const c = await createCircle(db, (await user(req)).id, body.data.name);
+    const c = await createCircle(db, (await user(req)).id, body.data.name, body.data.agentListens ?? true);
     reply.code(201);
     return { id: c.id, name: c.name, inviteCode: c.inviteCode };
+  });
+
+  /** Owner-only circle settings: whether BanterAI listens to arguments here. */
+  app.patch<{ Params: { id: string } }>("/api/circles/:id", async (req) => {
+    const body = z.object({ agentListens: z.boolean() }).safeParse(req.body);
+    if (!body.success) throw new HttpError(400, "Nothing to change.");
+    await setAgentListens(db, (await user(req)).id, req.params.id, body.data.agentListens);
+    return { agentListens: body.data.agentListens };
   });
 
   app.post("/api/circles/join", async (req) => {

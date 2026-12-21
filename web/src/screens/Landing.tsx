@@ -51,6 +51,34 @@ export function Landing() {
                 <b>Tunde</b>Saka is scoring against Chelsea on Saturday.
               </div>
               <div className="msg me bubble r">Saka? Chelsea will lock him down.</div>
+              {/* An example of what a market looks like; not live data. */}
+              <div className="card mk" aria-label="Example market">
+                <div className="mk-hd">
+                  <span className="face">
+                    <img src="https://r2.thesportsdb.com/images/media/player/cutout/7np7651788606735.png/small" alt="Bukayo Saka" />
+                  </span>
+                  <div className="t">
+                    <div className="mk-q" style={{ marginTop: 2 }}>
+                      Will Saka score vs Chelsea?
+                    </div>
+                    <div className="mk-sub">Arsenal v Chelsea · example</div>
+                  </div>
+                  <div className="chance">
+                    <b>62%</b>
+                    <small>chance</small>
+                  </div>
+                </div>
+                <div className="yn">
+                  <Link className="yes" to="/start">
+                    <b>Yes 62¢</b>
+                    <small>$10 pays $16.07</small>
+                  </Link>
+                  <Link className="no" to="/start">
+                    <b>No 38¢</b>
+                    <small>$10 pays $26.05</small>
+                  </Link>
+                </div>
+              </div>
               <div className="card float">
                 <span className="ok">
                   <Icon name="check" size={16} />

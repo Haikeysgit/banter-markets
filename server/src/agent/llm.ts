@@ -55,6 +55,9 @@ function dropEmpty(v: unknown): unknown {
   return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null && x !== undefined && x !== "").map(([k, x]) => [k, dropEmpty(x)]));
 }
 
+/** Words and dates that name a day. Without one, the claim means "the next match". */
+const SAYS_A_DAY = /\b(today|tonight|tomorrow|tmrw|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|boxing day|christmas|new year|next week|this week|\d{1,2}(st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2})\b/i;
+
 /**
  * How long to leave a provider alone after a 429: what its Retry-After header says (seconds or an
  * HTTP date), else a minute. Free tiers limit requests per minute, so a short pause is enough;
@@ -116,7 +119,12 @@ export class LlmChain {
       const a = Answer.safeParse(json);
       if (!a.success) continue;
       const ans = a.data;
-      if (ans.type === "claim") return { claim: ans.claim, ...(ans.edit ? { edit: true } : {}) } as ParseResult;
+      if (ans.type === "claim") {
+        // A day is only kept if the message names one; models like to fill in "today" on their own.
+        const claim = { ...ans.claim };
+        if (claim.when && !SAYS_A_DAY.test(text)) delete claim.when;
+        return { claim, ...(ans.edit ? { edit: true } : {}) } as ParseResult;
+      }
       if (ans.type === "clarify") return { clarify: ans.message };
       if (ans.type === "refuse") return { refuse: ans.message };
       return null;

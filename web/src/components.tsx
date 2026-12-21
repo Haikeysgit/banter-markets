@@ -34,7 +34,8 @@ export function Naira({ stroops, fx, className = "ngn" }: { stroops: bigint; fx?
   const q = useFx();
   const rate = fx ?? q.data;
   const n = formatNgn(stroops, rate);
-  if (!n) return null;
+  // Nothing to estimate on zero.
+  if (!n || stroops === 0n) return null;
   return (
     <span className={className}>
       {n}

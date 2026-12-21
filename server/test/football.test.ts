@@ -81,6 +81,27 @@ describe("providers", () => {
     expect(linked).toBeGreaterThan(500);
   });
 
+  it("fpl_squads_come_from_one_request", async () => {
+    // Every Premier League player, with FPL's short name, from the bootstrap alone (no per-match calls).
+    const calls: string[] = [];
+    const counting = new FplProvider(async (url, o) => (calls.push(url), fetchJson(url, o)));
+    const squad = await counting.squads();
+    expect(calls.filter((u) => !u.includes("bootstrap-static"))).toEqual([]);
+    expect(squad.length).toBeGreaterThan(500);
+    expect(squad.find((x) => x.name === "Bukayo Saka")).toMatchObject({ teamKey: "arsenal", shortName: "Saka" });
+  });
+
+  it("future_fixture_lists_are_cached_longer", async () => {
+    // Today's and past days change minute to minute; future days rarely do.
+    const ttls: Record<string, number | undefined> = {};
+    const p = new EspnProvider(async (url, o) => ((ttls[url.slice(-8)] = o?.ttlMs), { events: [] }), ["eng.1"]);
+    const now = new Date();
+    await p.getFixtures(now, new Date(now.getTime() + 3 * 86_400_000));
+    const days = Object.keys(ttls).sort();
+    expect(ttls[days[0]]).toBe(60_000);
+    expect(ttls[days.at(-1)!]).toBe(600_000);
+  });
+
   it("la_liga_comes_from_espn_only", async () => {
     const laliga = (await espn.getFixtures(new Date("2026-12-13T00:00:00Z"), new Date("2026-12-13T23:59:59Z"))).filter((f) => f.league === "esp.1");
     expect(laliga.length).toBeGreaterThan(0);

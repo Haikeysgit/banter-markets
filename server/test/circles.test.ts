@@ -111,6 +111,19 @@ describe("circles", () => {
     expect((await app.inject({ method: "POST", url: `/api/circles/${circle.id}/leave`, headers: { cookie: owner.cookie } })).statusCode).toBe(403);
   });
 
+  it("owner_sets_whether_banterai_listens", async () => {
+    const { app, owner } = await makeCircle();
+    const quiet = (await app.inject({ method: "POST", url: "/api/circles", headers: { cookie: owner.cookie }, payload: { name: "Quiet Lads", agentListens: false } })).json();
+    const list = async () => (await app.inject({ method: "GET", url: "/api/circles", headers: { cookie: owner.cookie } })).json().circles;
+    expect((await list()).find((c: any) => c.id === quiet.id).agentListens).toBe(false);
+    const ada = await register(app, "ada", addr());
+    await app.inject({ method: "POST", url: "/api/circles/join", headers: { cookie: ada.cookie }, payload: { inviteCode: quiet.inviteCode } });
+    const set = (cookie: string, v: boolean) => app.inject({ method: "PATCH", url: `/api/circles/${quiet.id}`, headers: { cookie }, payload: { agentListens: v } });
+    expect((await set(ada.cookie, true)).statusCode).toBe(403); // members can't change it
+    expect((await set(owner.cookie, true)).statusCode).toBe(200);
+    expect((await list()).find((c: any) => c.id === quiet.id).agentListens).toBe(true);
+  });
+
   it("posting_a_message_hands_it_to_banterai", async () => {
     const heard: unknown[] = [];
     t = await testApp({ agent: { onMessage: async (m) => void heard.push(m) } });

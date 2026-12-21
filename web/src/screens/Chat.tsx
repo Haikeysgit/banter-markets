@@ -1,9 +1,291 @@
-// Placeholder while this screen is being built (Task 17).
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Link, useParams } from "react-router";
+
+import { Avatar, CircleCrest, DraftCard, MarketCard, toast } from "../components";
+import { Icon } from "../icons";
+import { ApiError, api, type MarketCard as Card, type Message } from "../lib/api";
+import { keys, useCircleMarkets, useCircles, useLiveChannels, useMe, useMembers, useMessages } from "../lib/data";
+import { formatUsd } from "../lib/money";
+import { BetSheet } from "./BetSheet";
+import { GroupInfo } from "./GroupInfo";
+
+const SUGGEST = ["@BanterAI Saka scores 2+", "@BanterAI Arsenal beat Chelsea", "@BanterAI over 2.5 goals"];
+
+/** A circle's chat: friends, BanterAI and the markets it drafts, live. */
 export function Chat() {
+  const { id = "" } = useParams();
+  const me = useMe();
+  const circles = useCircles();
+  const messages = useMessages(id);
+  const markets = useCircleMarkets(id);
+  const members = useMembers(id);
+  const qc = useQueryClient();
+  const [bet, setBet] = useState<{ market: Card; side: "yes" | "no" } | null>(null);
+  const [info, setInfo] = useState(false);
+  // After a message tags BanterAI, show it thinking until its reply arrives (or a minute passes).
+  const [waitingSince, setWaitingSince] = useState<number | null>(null);
+  const replied = waitingSince !== null && (messages.data ?? []).some((m) => !m.author && Date.parse(m.createdAt) >= waitingSince - 2000);
+  useEffect(() => {
+    if (replied) setWaitingSince(null);
+  }, [replied]);
+  useEffect(() => {
+    if (waitingSince === null) return;
+    const t = setTimeout(() => setWaitingSince(null), 60_000);
+    return () => clearTimeout(t);
+  }, [waitingSince]);
+  const bottom = useRef<HTMLDivElement>(null);
+  useLiveChannels([`circle:${id}`]);
+
+  const circle = circles.data?.find((c) => c.id === id);
+  const byId = useMemo(() => new Map((markets.data ?? []).map((m) => [m.id, m])), [markets.data]);
+  // An edited draft is posted again: show its card once, at its latest message.
+  const lastCardFor = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const msg of messages.data ?? []) if (msg.marketId) m.set(msg.marketId, msg.id);
+    return m;
+  }, [messages.data]);
+
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ block: "end" });
+  }, [messages.data?.length, waitingSince]);
+
+  if (messages.error instanceof ApiError && messages.error.status === 403) {
+    return (
+      <div className="err-page">
+        <b>You're not in this circle.</b>
+        <p className="muted">
+          <Link to="/circles">Back to your circles</Link>
+        </p>
+      </div>
+    );
+  }
+
+  const refreshMarkets = () => qc.invalidateQueries({ queryKey: keys.markets(id) });
+  const live = circle?.liveMarkets ?? 0;
+
   return (
-    <section className="screen on">
-      <div className="bar"><div className="grow"><h1>Chat</h1><p>Being built right now</p></div></div>
-      <div className="pad"><div className="card empty"><b>This screen is next</b><p>Check back in a little while.</p></div></div>
+    <section className="screen on" data-screen="chat">
+      <div className="bar">
+        <Link className="icon-btn" to="/circles" aria-label="Back to circles">
+          <Icon name="back" />
+        </Link>
+        <button type="button" onClick={() => setInfo(true)} style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 0, textAlign: "left" }} aria-label="Group info">
+          <CircleCrest name={circle?.name ?? "··"} size={38} />
+          <div className="grow">
+            <h1>{circle?.name ?? "Circle"}</h1>
+            <p>
+              {members.data?.length ?? circle?.members ?? 0} {(members.data?.length ?? circle?.members) === 1 ? "member" : "members"}
+              {live > 0 ? ` · ${live} live ${live === 1 ? "market" : "markets"}` : ""}
+            </p>
+          </div>
+        </button>
+        <button className="icon-btn" type="button" aria-label="Group info" onClick={() => setInfo(true)}>
+          <Icon name="more" />
+        </button>
+      </div>
+
+      <div className="chat">
+        {messages.data?.length === 0 && (
+          <div className="card empty">
+            <b>It's just you for now</b>
+            <p>Invite friends from group info, then say your piece. Tag @BanterAI with a claim to turn it into a market.</p>
+          </div>
+        )}
+        {messages.data?.map((msg) => (
+          <Line
+            key={msg.id}
+            msg={msg}
+            myId={me.data?.user.id}
+            market={msg.marketId && lastCardFor.get(msg.marketId) === msg.id ? byId.get(msg.marketId) : undefined}
+            onBet={(market, side) => setBet({ market, side })}
+            onChanged={refreshMarkets}
+          />
+        ))}
+        {waitingSince !== null && !replied && (
+          <div className="agent" aria-live="polite">
+            <span className="av">B</span>
+            <span className="typing" aria-label="BanterAI is thinking">
+              <i />
+              <i />
+              <i />
+            </span>
+          </div>
+        )}
+        <div ref={bottom} />
+      </div>
+
+      <Composer
+        circleId={id}
+        memberHandles={(members.data ?? []).map((m) => m.handle).filter((h) => h !== me.data?.user.handle)}
+        onSent={(t) => /@banterai\b/i.test(t) && setWaitingSince(Date.now())}
+      />
+      <BetSheet bet={bet} onClose={() => setBet(null)} />
+      {circle && <GroupInfo open={info} onClose={() => setInfo(false)} circle={circle} />}
     </section>
+  );
+}
+
+function Line({ msg, myId, market, onBet, onChanged }: { msg: Message; myId?: string; market?: Card; onBet: (m: Card, s: "yes" | "no") => void; onChanged: () => void }) {
+  if (msg.kind === "market_card") {
+    if (!msg.marketId) return null;
+    if (!market) return null; // an earlier version of a card that was edited, or still loading
+    return (
+      <>
+        <div className="agent">
+          <span className="av">B</span>
+          <span>
+            <strong>BanterAI</strong> {market.status === "draft" ? "Here's the market:" : "Market is live:"}
+          </span>
+        </div>
+        {market.status === "draft" ? <Draft m={market} onChanged={onChanged} /> : <MarketCard m={market} onBet={(s) => onBet(market, s)} />}
+        <BetLines m={market} />
+      </>
+    );
+  }
+  if (msg.kind === "agent") {
+    return (
+      <div className="agent">
+        <span className="av">B</span>
+        <span>
+          <strong>BanterAI</strong> {msg.body}
+        </span>
+      </div>
+    );
+  }
+  if (msg.kind === "system") return <div className="sys">{msg.body}</div>;
+  const mine = msg.author?.id === myId;
+  if (mine) return <div className="msg me">{msg.body}</div>;
+  return (
+    <div className="msg-row">
+      <Avatar handle={msg.author?.handle ?? "?"} />
+      <div className="msg">
+        <b>{msg.author?.handle}</b>
+        {msg.body}
+      </div>
+    </div>
+  );
+}
+
+/** The last 3 bets under a market; older ones fold into one line (owner: no flood of bet lines). */
+function BetLines({ m }: { m: Card }) {
+  const [open, setOpen] = useState(false);
+  if (!m.betCount) return null;
+  const older = m.betCount - m.recentBets.length;
+  return (
+    <>
+      {older > 0 && !open && (
+        <button type="button" className="sys fold" onClick={() => setOpen(true)}>
+          {older} more {older === 1 ? "bet" : "bets"} · YES {Math.round(m.yesBps / 100)}%
+        </button>
+      )}
+      {(open ? m.whoIsIn.map((w) => ({ ...w, at: "" })) : m.recentBets).map((b, i) => (
+        <div className="sys" key={`${b.handle}-${b.side}-${i}`}>
+          @{b.handle} took <b className={b.side === "yes" ? "y" : "n"}>{b.side.toUpperCase()}</b> · {formatUsd(BigInt(b.amount))}
+        </div>
+      ))}
+    </>
+  );
+}
+
+function Draft({ m, onChanged }: { m: Card; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [gone, setGone] = useState(false);
+  if (gone) return null;
+  const create = async () => {
+    setBusy(true);
+    try {
+      await api(`/markets/${m.id}/create`, { body: {} });
+      onChanged();
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "Couldn't create the market. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const skip = async () => {
+    await api(`/markets/${m.id}/dismiss`, { body: {} }).catch(() => {});
+    setGone(true);
+  };
+  return <DraftCard m={m} onCreate={create} onSkip={skip} busy={busy} />;
+}
+
+/** The message box: Enter sends; "@" suggests BanterAI first, then the circle's members. */
+function Composer({ circleId, memberHandles, onSent }: { circleId: string; memberHandles: string[]; onSent: (text: string) => void }) {
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sel, setSel] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const at = /(^|\s)@(\w*)$/.exec(text);
+  const options = at ? ["BanterAI", ...memberHandles].filter((h) => h.toLowerCase().startsWith(at[2].toLowerCase())).slice(0, 6) : [];
+
+  const pick = (h: string) => {
+    setText(text.replace(/@(\w*)$/, `@${h} `));
+    setSel(0);
+    input.current?.focus();
+  };
+  const send = async (e?: FormEvent, body = text) => {
+    e?.preventDefault();
+    const t = body.trim();
+    if (!t || sending) return;
+    setSending(true);
+    try {
+      await api(`/circles/${circleId}/messages`, { body: { body: t } });
+      onSent(t);
+      if (body === text) setText("");
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Message not sent. Try again.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="composer">
+      {options.length > 0 && (
+        <div className="mentions" role="listbox" aria-label="Mention">
+          {options.map((h, i) => (
+            <button key={h} type="button" role="option" aria-selected={i === sel} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(h)}>
+              {h === "BanterAI" ? <span className="av">B</span> : <Avatar handle={h} size={26} />}
+              {h === "BanterAI" ? "BanterAI" : `@${h}`}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="chips" aria-label="Try a message">
+        {SUGGEST.map((s) => (
+          <button key={s} type="button" onClick={() => send(undefined, s)}>
+            {s}
+          </button>
+        ))}
+      </div>
+      <form className="inp" onSubmit={send}>
+        <input
+          ref={input}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setSel(0);
+          }}
+          onKeyDown={(e) => {
+            if (!options.length) return;
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              setSel((s) => (s + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
+            } else if (e.key === "Enter" || e.key === "Tab") {
+              e.preventDefault();
+              pick(options[sel]);
+            }
+          }}
+          placeholder="Say your piece... (@ to tag BanterAI)"
+          autoComplete="off"
+          aria-label="Message"
+          maxLength={1000}
+        />
+        <button className="send" type="submit" aria-label="Send" disabled={sending || !text.trim()}>
+          <Icon name="send" />
+        </button>
+      </form>
+    </div>
   );
 }
