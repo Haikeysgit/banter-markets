@@ -1,0 +1,66 @@
+{
+  "markets": "CCNCYR3HAXGBDKMGRXKHDKE3IJQS2XITRZWVK6LH3CADPWSZ42SDFL56",
+  "ranAt": "2026-12-21T05:33:51.367Z",
+  "smartAccounts": [
+    "CDLYDOUB36KJTKQ4E7YIZIIYQGJGVYD77FZAHC6BKCJPUV2SNS22BWKH",
+    "CCQREETT7UHWERSX4ZXXTZH4T33ISL4V4TDULVD3UMXK4J4K5LXLZL2E"
+  ],
+  "results": [
+    {
+      "step": "smart account 1 created",
+      "hash": "0e1570e582d9471eb65f1dce2343ea1eae30a3aa492c2e80a02b4166e90bd989"
+    },
+    {
+      "step": "smart account 1 funded 2,000",
+      "hash": "2103948927afb0f3e17bf5ac4a22d7364047d8a22c8f5904363f3e782e801dc0"
+    },
+    {
+      "step": "smart account 2 created",
+      "hash": "37cbba68d3c8af9562ad9b0a77c34a97cf82c202a017f433d7ca0f406fc2c28d"
+    },
+    {
+      "step": "smart account 2 funded 2,000",
+      "hash": "8c8d456cb368a7bcf458fcae7d541ef13c81694caa6d5dafc674a33a6c37e135"
+    },
+    {
+      "step": "create market (e2e market A)",
+      "hash": "45e74c3b2811493bb7a46256aee8da9709e9776dd505d28b6a1eba5bfbe9cbf2"
+    },
+    {
+      "step": "bet Yes $10 (pays $19.90099)",
+      "hash": "33bdc88c394528e010298e47e856c29840387b146d0c93fbfe460d5c5f3ad297"
+    },
+    {
+      "step": "bet No $20 (pays $39.9980395)",
+      "hash": "c34a1b5e46ca91430c291e34b39c374b085d6fe1c4dca61b56156c7bb888464d"
+    },
+    {
+      "step": "bet $501 refused",
+      "note": "Error(Contract, #9) OverMaxBet at simulation; nothing submitted"
+    },
+    {
+      "step": "resolve market A as YES",
+      "hash": "209ead3eebe700e706bfba06f01c57f1851ce1b081be5e5cf7b2bafdfa012d61"
+    },
+    {
+      "step": "payout market A",
+      "hash": "ff7701eb6dfcabc4aba8c82e216cb00319c3189d5570c551264988ecc6f6f739"
+    },
+    {
+      "step": "create market (e2e market B)",
+      "hash": "a482e5434fce27a1c31c57a720e4272cea1fcddcafd2d08b06190b034537fa8e"
+    },
+    {
+      "step": "bet Yes $5 (pays $9.9751243)",
+      "hash": "55aa83011961bf4b3f7004d38f5fa875e0ccfab5a47d5cf040e54c6090934cbd"
+    },
+    {
+      "step": "resolve market B as Void",
+      "hash": "64c4f27ec065115b52af1f856e8059da9b4530cdb720412cb236ee59abdd5a6a"
+    },
+    {
+      "step": "refund market B",
+      "hash": "62c297e38147fd699a466aaad6e182d357fff1732eb8a5a02de26ea04d7dbefc"
+    }
+  ]
+}

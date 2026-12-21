@@ -159,6 +159,10 @@ Jobs, all in the circle chat:
 | Suggest | Circle members' teams play today | One offer per fixture per day |
 | Warn | Bet > 50% of balance | Gentle warning before the confirm sheet |
 
+Name and memory (owner, 2026-12-21):
+- **Name.** The agent is **BanterAI** everywhere: the chat name, the avatar label and the tag. Members call it with `@BanterAI`. Typing `@` in the composer suggests BanterAI and the circle's members.
+- **Memory.** BanterAI keeps conversation state per circle: the last 30 messages, the draft it is working on, and any open clarifying question with the fields still missing. A follow-up ("no, second half", "make it 2+", "Chelsea, not Arsenal") edits the open draft instead of starting over. State expires after the market is created, after "Not now", or after 30 minutes idle. It is stored server-side, so it survives reloads and works for every member.
+
 Rules: never moves money; at most one unprompted offer per 20 messages; per-circle toggle "agent listens to arguments" (default on); persona playful, no slurs, no insults about identity, no pressure to bet more.
 
 Fallback with no LLM key: a rule-based parser handles at least these patterns: `<player> will score`, `<player> scores <n>+`, `<team> (will) beat/win (against) <team>`, `<team> vs <team> over/under <n> goals`, `<player> gets booked/carded`, `<player> starts`. Demo chips always produce valid markets.
@@ -177,6 +181,22 @@ Fallback with no LLM key: a rule-based parser handles at least these patterns: `
 | Player starts | Rashford starts | In starting XI | Match void |
 
 Extra time and penalty shootouts never count. Rule text is shown on every card.
+
+**Any settleable football claim (owner, 2026-12-21).** Friends can make unrealistic claims ("Saka scores 4", "12+ corners"). That is the point, as long as the stat exists in the match data. The table above shows examples, not a closed list. A market is built from a subject (player or team), a stat, a comparison (at least, exactly, or none) and a number, over 90 minutes plus stoppage. Odd claims still open between 10% and 90% (the p0 clamp), and the house's loss stays capped at `L`.
+
+| Stat | Player | Team | Sources (EPL) | Sources (other leagues) |
+|---|---|---|---|---|
+| Goals, own goals, scoreline, total goals, both teams to score, clean sheet | yes | yes | ESPN + FPL (dual) | ESPN (single) |
+| Yellow cards, red cards, booked at all, sent off | yes | yes | ESPN + FPL (dual) | ESPN (single) |
+| Starts, plays at all | yes | n/a | ESPN + FPL (dual) | ESPN (single) |
+| Saves | yes (keeper) | yes | ESPN + FPL (dual) | ESPN (single) |
+| Assists | yes | n/a | ESPN (single; FPL counts assists differently) | ESPN (single) |
+| Shots, shots on target, fouls committed, fouls won, offsides | yes | yes | ESPN (single) | ESPN (single) |
+| Corners, possession %, tackles, passes | n/a | yes | ESPN (single) | ESPN (single) |
+| Minutes played | yes | n/a | FPL (single) | not offered |
+| First scorer, goal before minute N, half-time result | yes | yes | ESPN key events (single) | ESPN (single) |
+
+A stat that no source carries for that league is refused with a settleable alternative. Single-source markets are labelled before anyone bets and settle at full time plus 2 hours (D16).
 
 Settlement: after full time the resolver queries two independent free providers. Same answer from both: resolve and pay. Disagreement or missing data: retry every 15 min. No agreement by kickoff + 72 h: void and refund. When only one free source carries a stat, the market card states "single source" at creation and settlement waits 2 h after full time for stat corrections. Evidence (provider names, fetched JSON hashes, timestamps) is hashed into `evidence_hash`.
 
