@@ -4,6 +4,7 @@ import { Address, Keypair, nativeToScVal, rpc, scValToNative, xdr } from "@stell
 
 import { call, invokeAs } from "./invoke.js";
 import { buildTx, server as defaultRpc, simulateRead } from "./network.js";
+import { ContractCallError } from "./errors.js";
 import { SponsorGuard, submitSponsored, type Allow, type Caller } from "./sponsor.js";
 
 export type Side = "yes" | "no";
@@ -94,14 +95,3 @@ export async function payoutOnChain(ctx: ChainCtx, onchainId: Buffer, users: str
 export async function setCloseOnChain(ctx: ChainCtx, onchainId: Buffer, closeTs: number): Promise<string> {
   return (await invokeAs(ctx.house, ctx.markets, "set_close", [bytes(onchainId), u64(closeTs)])).hash;
 }
-
-/** A contract call refused at simulation, with the contract's error code when it has one. */
-export class ContractCallError extends Error {
-  readonly code?: number;
-  constructor(raw: string) {
-    super(raw);
-    const m = /Error\(Contract, #(\d+)\)/.exec(raw);
-    this.code = m ? Number(m[1]) : undefined;
-  }
-}
-

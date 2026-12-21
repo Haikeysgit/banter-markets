@@ -2,6 +2,7 @@
 // It pays only for allowlisted calls and under rate limits (eng review R6), so nobody can drain it.
 import { Address, Keypair, Operation, TransactionBuilder, rpc, xdr, type Transaction } from "@stellar/stellar-sdk";
 
+import { ContractCallError } from "./errors.js";
 import { PASSPHRASE, buildTx, server as defaultRpc } from "./network.js";
 
 /** Contract functions a user may have the sponsor pay for. House and resolver calls are excluded. */
@@ -100,7 +101,7 @@ export async function submitSponsored(
   const auth = signedAuth.map((a) => xdr.SorobanAuthorizationEntry.fromXDR(a, "base64"));
   const tx = await buildTx(deps.sponsor.publicKey(), Operation.invokeHostFunction({ func: fn, auth }));
   const sim = await client.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(sim)) throw new Error(`simulation failed: ${sim.error}`);
+  if (rpc.Api.isSimulationError(sim)) throw new ContractCallError(sim.error);
   const normalized = TransactionBuilder.fromXDR(tx.toXDR(), PASSPHRASE) as Transaction;
   const ready = rpc.assembleTransaction(normalized, sim).build();
   ready.sign(deps.sponsor);

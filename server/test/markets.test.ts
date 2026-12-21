@@ -1,0 +1,198 @@
+import { StrKey } from "@stellar/stellar-sdk";
+import { randomBytes } from "node:crypto";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { buildApp } from "../src/app.js";
+import { ContractCallError } from "../src/chain/errors.js";
+import { loadConfig } from "../src/config.js";
+import { createDb } from "../src/db/client.js";
+import { insertDraft } from "../src/markets/service.js";
+import type { MarketsChain } from "../src/markets/service.js";
+import { register } from "./helpers.js";
+
+const USD = 10_000_000n;
+const addr = () => StrKey.encodeContract(randomBytes(32));
+
+type Harness = Awaited<ReturnType<typeof harness>>;
+let h: Harness | undefined;
+afterEach(async () => {
+  await h?.close();
+  h = undefined;
+});
+
+/** App with a fake chain: a 50/50 pot, programmable balances, slippage and submit behaviour. */
+async function harness() {
+  const { db, close } = await createDb({ memory: true });
+  const clock = { now: new Date("2026-12-21T12:00:00Z") };
+  const state = { creates: 0, submits: 0, balance: 1_000n * USD, slip: false, shares: 0n };
+  const chain: MarketsChain = {
+    async createMarket() {
+      state.creates++;
+      await new Promise((r) => setTimeout(r, 30)); // a real create takes seconds
+      return `create${state.creates}`;
+    },
+    async quote(_id, _side, amount) {
+      return amount * 2n - amount / 100n; // about a 50% market
+    },
+    async priceBps() {
+      return { yes: 5000, no: 5000 };
+    },
+    async prepareBuy() {
+      return { authEntries: ["AAAA"], invocation: "BBBB" };
+    },
+    async submitBuy(signedAuth) {
+      state.submits++;
+      if (state.slip) throw new ContractCallError("HostError: Error(Contract, #10)");
+      return { hash: `bet${state.submits}-${signedAuth[0]}`, shares: state.shares };
+    },
+    async balanceOf() {
+      return state.balance;
+    },
+  };
+  const app = buildApp({
+    db,
+    config: loadConfig({ NODE_ENV: "test" }),
+    chain: { mintTestUsd: async () => "mint" },
+    markets: chain,
+    now: () => clock.now,
+  });
+  const tunde = await register(app, "tunde", addr());
+  const circle = (await app.inject({ method: "POST", url: "/api/circles", headers: { cookie: tunde.cookie }, payload: { name: "Yaba Ballers" } })).json();
+  const creator = (await app.inject({ method: "GET", url: "/api/me", headers: { cookie: tunde.cookie } })).json().user;
+  const draft = await insertDraft(db, {
+    circleId: circle.id,
+    creatorId: creator.id,
+    question: "Will Saka score vs Chelsea?",
+    kind: "player_goals",
+    subject: { player: "Bukayo Saka", fixture: "ARS-CHE" },
+    ruleText: "YES if Saka scores in 90 minutes plus stoppage.",
+    sourceMode: "dual",
+    closeAt: new Date("2026-12-22T17:30:00Z"),
+    liquidity: 1_000n * USD,
+    p0Bps: 5000,
+  });
+  return { app, db, clock, state, tunde, circle, draft, close: async () => (await app.close(), await close()) };
+}
+
+const post = (hh: Harness, url: string, cookie: string, payload?: object) => hh.app.inject({ method: "POST", url, headers: { cookie }, payload });
+
+describe("markets", () => {
+  it("two_parallel_creates_make_one_market", async () => {
+    h = await harness();
+    const [a, b] = await Promise.all([
+      post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie),
+      post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie),
+    ]);
+    expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+    expect(a.json().id).toBe(b.json().id);
+    expect(a.json().status).toBe("open");
+    expect(h.state.creates).toBe(1);
+  });
+
+  it("only_circle_members_can_create_or_bet", async () => {
+    h = await harness();
+    const stranger = await register(h.app, "stranger", addr());
+    expect((await post(h, `/api/markets/${h.draft.id}/create`, stranger.cookie)).statusCode).toBe(403);
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    const bet = await post(h, "/api/bets/prepare", stranger.cookie, { marketId: h.draft.id, side: "yes", amount: String(10n * USD) });
+    expect(bet.statusCode).toBe(403);
+  });
+
+  it("quote_returns_payout_and_odds", async () => {
+    h = await harness();
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    const q = await h.app.inject({ method: "GET", url: `/api/markets/${h.draft.id}/quote?side=yes&amount=${10n * USD}`, headers: { cookie: h.tunde.cookie } });
+    expect(q.json()).toEqual({ shares: String(199_000_000n), payout: String(199_000_000n), yesBps: 5000, noBps: 5000 });
+  });
+
+  it("prepare_rejects_amount_above_balance_with_clear_message", async () => {
+    h = await harness();
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    h.state.balance = 40n * USD;
+    const res = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(50n * USD) });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe("You have $40.00. Bet that or less.");
+  });
+
+  it("prepare_rejects_amount_above_user_limit", async () => {
+    h = await harness();
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    await h.app.inject({ method: "PATCH", url: "/api/me/limits", headers: { cookie: h.tunde.cookie }, payload: { perBet: String(20n * USD) } });
+    const res = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(25n * USD) });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe("Your limit is $20.00 per bet.");
+  });
+
+  it("prepare_counts_todays_bets_against_the_daily_limit", async () => {
+    h = await harness();
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    h.state.balance = 5_000n * USD;
+    h.state.shares = 900n * USD;
+    for (const n of [1, 2]) {
+      const p = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(450n * USD) });
+      expect(p.statusCode).toBe(200);
+      const s = await post(h, "/api/bets/submit", h.tunde.cookie, { marketId: h.draft.id, signedAuth: [`sig${n}`], invocation: p.json().invocation });
+      expect(s.statusCode).toBe(200);
+    }
+    const third = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "no", amount: String(150n * USD) });
+    expect(third.statusCode).toBe(400);
+    expect(third.json().error).toBe("That would pass your $1,000.00 daily limit. $100.00 left today.");
+  });
+
+  it("prepare_rejects_malformed_amounts", async () => {
+    h = await harness();
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    for (const amount of ["0", "-5", "1,000", "10abc", "12.5", ""]) {
+      const res = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount });
+      expect(res.statusCode, amount).toBe(400);
+    }
+  });
+
+  it("prepare_returns_min_shares_at_95_percent_of_quote", async () => {
+    h = await harness();
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    const res = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(10n * USD) });
+    expect(res.json()).toMatchObject({ authEntries: ["AAAA"], invocation: "BBBB", quotedShares: "199000000", minShares: "189050000" });
+  });
+
+  it("resubmit_same_signed_entry_returns_same_hash", async () => {
+    h = await harness();
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    h.state.shares = 19n * USD;
+    const p = (await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(10n * USD) })).json();
+    const body = { marketId: h.draft.id, signedAuth: ["same"], invocation: p.invocation };
+    const [a, b] = await Promise.all([post(h, "/api/bets/submit", h.tunde.cookie, body), post(h, "/api/bets/submit", h.tunde.cookie, body)]);
+    expect(a.json()).toEqual(b.json());
+    expect(h.state.submits).toBe(1);
+    expect(a.json()).toEqual({ hash: "bet1-same", shares: String(19n * USD) });
+  });
+
+  it("slippage_returns_409_with_new_quote", async () => {
+    h = await harness();
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    const p = (await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(10n * USD) })).json();
+    h.state.slip = true;
+    const res = await post(h, "/api/bets/submit", h.tunde.cookie, { marketId: h.draft.id, signedAuth: ["x"], invocation: p.invocation });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ code: "odds_moved", newQuote: "199000000" });
+    // Nothing was charged, so the failed attempt does not count toward today's limit.
+    h.state.slip = false;
+    const retry = await post(h, "/api/bets/submit", h.tunde.cookie, { marketId: h.draft.id, signedAuth: ["x2"], invocation: p.invocation });
+    expect(retry.statusCode).toBe(200);
+  });
+
+  it("bet_after_close_rejected_before_signing", async () => {
+    h = await harness();
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    h.clock.now = new Date("2026-12-22T17:30:00Z");
+    const res = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(10n * USD) });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe("Betting closed at kickoff.");
+  });
+
+  it("draft_markets_cannot_take_bets", async () => {
+    h = await harness();
+    const res = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(10n * USD) });
+    expect(res.statusCode).toBe(409);
+  });
+});

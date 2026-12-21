@@ -116,6 +116,28 @@ export const bets = pgTable("bets", {
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 
+export const submissionStatus = pgEnum("submission_status", ["prepared", "submitting", "done"]);
+
+/**
+ * A bet from prepare to inclusion. Counts toward the daily limit once it is submitting, so two
+ * fast bets cannot slip past the limit before the indexer sees them. `authKey` (hash of the
+ * signed entries) makes resubmitting the same signature return the first result.
+ */
+export const betSubmissions = pgTable("bet_submissions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  marketId: uuid("market_id").notNull().references(() => markets.id),
+  side: betSide("side").notNull(),
+  amount: bigint("amount", { mode: "bigint" }).notNull(),
+  quotedShares: bigint("quoted_shares", { mode: "bigint" }).notNull(),
+  invocationHash: text("invocation_hash").notNull(),
+  authKey: text("auth_key").unique(),
+  status: submissionStatus("status").notNull().default("prepared"),
+  txHash: text("tx_hash"),
+  shares: bigint("shares", { mode: "bigint" }),
+  createdAt: ts("created_at").notNull(),
+});
+
 /** Written only by the chain indexer: one row per on-chain `paid` event (house included). */
 export const payouts = pgTable("payouts", {
   id: uuid("id").primaryKey().defaultRandom(),

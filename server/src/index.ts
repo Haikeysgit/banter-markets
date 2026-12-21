@@ -7,6 +7,12 @@ import { buildApp } from "./app.js";
 import { Indexer } from "./chain/indexer.js";
 import { server as rpc } from "./chain/network.js";
 import { Hub } from "./stream/hub.js";
+import { call } from "./chain/invoke.js";
+import * as onchain from "./chain/markets.js";
+import { simulateRead } from "./chain/network.js";
+import { ACCOUNT_WASM_HASH } from "./chain/smartAccount.js";
+import { SponsorGuard } from "./chain/sponsor.js";
+import { scValToNative } from "@stellar/stellar-sdk";
 import { invokeAs } from "./chain/invoke.js";
 import { loadOrCreateKeys, type Role } from "./chain/keys.js";
 import { loadConfig } from "./config.js";
@@ -20,10 +26,26 @@ const keys = config.keysJson
 const deployment = JSON.parse(readFileSync(config.deploymentsFile, "utf8"));
 
 const hub = new Hub();
+const ctx: onchain.ChainCtx = {
+  markets: deployment.markets,
+  house: keys.house,
+  resolver: keys.resolver,
+  sponsor: keys.sponsor,
+  allow: { markets: deployment.markets, accountWasmHash: ACCOUNT_WASM_HASH },
+  guard: new SponsorGuard(),
+};
 const app = buildApp({
   db,
   config,
   hub,
+  markets: {
+    createMarket: (m) => onchain.createMarketOnChain(ctx, m),
+    quote: (id, side, amount) => onchain.quote(ctx, id, side, amount),
+    priceBps: (id) => onchain.priceBps(ctx, id),
+    prepareBuy: (p) => onchain.prepareBuy(ctx, p),
+    submitBuy: (auth, inv, caller) => onchain.submitBuy(ctx, auth, inv, caller),
+    balanceOf: async (address) => BigInt(scValToNative(await simulateRead(keys.sponsor.publicKey(), call(deployment.usdc, "balance", [new Address(address).toScVal()])))),
+  },
   chain: {
     async mintTestUsd(to, amount) {
       try {
