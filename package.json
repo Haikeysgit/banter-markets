@@ -11,7 +11,8 @@
     "contract:test": "cargo test -p markets",
     "contract:deploy": "tsx scripts/deploy.ts",
     "contract:e2e": "tsx scripts/e2e-testnet.ts",
-    "api:e2e": "tsx scripts/api-e2e.ts"
+    "api:e2e": "tsx scripts/api-e2e.ts",
+    "agent:eval": "tsx scripts/agent-eval.ts"
   },
   "devDependencies": {
     "@stellar/stellar-sdk": "17.4.0",

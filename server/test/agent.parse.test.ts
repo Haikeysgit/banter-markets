@@ -10,6 +10,7 @@ import type { ParsedClaim } from "../src/agent/claim.js";
 import type { MarketSubject } from "../src/resolver/rules.js";
 import { NOW, TZ, draftDeps } from "./agentFixtures.js";
 import { replayingFetch } from "./llmReplay.js";
+import { matchesExpectation as matches } from "./phrasingMatch.js";
 
 const ctx = { userTz: TZ, nowUtc: NOW, circleId: null, creatorId: null };
 const claimOf = (text: string) => {
@@ -196,9 +197,11 @@ describe("LLM providers", () => {
       const u = String(url);
       if (u.includes("groq")) {
         hits.push("groq");
-        return groqDown ? new Response("rate limited", { status: 429 }) : ok(claimJson);
+        // A per-minute limit: the API says when to come back.
+        return groqDown ? new Response("rate limited", { status: 429, headers: { "retry-after": "20" } }) : ok(claimJson);
       }
       hits.push("gemini");
+      // No Retry-After: wait a minute.
       return geminiDown ? new Response("quota", { status: 429 }) : gem(claimJson);
     };
     const chain = new LlmChain(
@@ -211,18 +214,21 @@ describe("LLM providers", () => {
     );
     expect(await chain.parse("Saka will score", { userTz: TZ, nowUtc: clock.now })).toEqual({ claim: { kind: "player_stat", player: "Saka", stat: "goals", op: "gte", n: 1 } });
     expect(hits).toEqual(["groq", "gemini"]);
-    // Groq is paused until the next hour: it isn't asked again before then.
+    // Groq is paused for the 20 seconds it asked for: not asked again before then.
     await chain.parse("Saka will score", { userTz: TZ, nowUtc: clock.now });
     expect(hits).toEqual(["groq", "gemini", "gemini"]);
     // Gemini runs out too: no LLM left, the caller falls back to rules.
     geminiDown = true;
     expect(await chain.parse("Saka will score", { userTz: TZ, nowUtc: clock.now })).toBeUndefined();
     expect(chain.available()).toBe(false);
-    // Next hour, both are tried again.
-    clock.now = new Date("2026-12-21T11:00:00Z");
+    clock.now = new Date("2026-12-21T10:20:19Z");
+    expect(chain.available()).toBe(false);
+    // 20 s later Groq is back, though Gemini (paused 60 s) is not.
+    clock.now = new Date("2026-12-21T10:20:20Z");
     groqDown = false;
     expect(chain.available()).toBe(true);
     expect(await chain.parse("Saka will score", { userTz: TZ, nowUtc: clock.now })).toEqual({ claim: { kind: "player_stat", player: "Saka", stat: "goals", op: "gte", n: 1 } });
+    expect(hits.at(-1)).toBe("groq");
   });
 
   it("invalid_llm_answer_is_not_trusted", async () => {
@@ -251,10 +257,11 @@ describe("LLM providers", () => {
     expect(seen.every((s) => JSON.stringify(s.headers).includes("secret-key"))).toBe(true);
   });
 
-  // AC11: >= 90% of 50+ recorded phrasings parse to the right market. Runs live with a key, or
-  // from recorded answers (fixtures/llm-replay.json) once they exist.
+  // AC11: >= 90% of 50+ recorded phrasings parse to the right market. Replays the recorded
+  // answers (fixtures/llm-replay.json, made by `pnpm agent:eval <provider> --record`); set
+  // AGENT_EVAL_LIVE=1 with a key to ask the live API instead.
   const phrasings = JSON.parse(readFileSync(new URL("../../fixtures/phrasings.json", import.meta.url), "utf8")) as { text: string; expect: Record<string, unknown> }[];
-  const live = llmFromEnv(process.env);
+  const live = llmFromEnv(process.env.AGENT_EVAL_LIVE ? process.env : {});
   const replay = replayingFetch();
   it.skipIf(!live.available() && !replay.complete(phrasings.map((p) => p.text)))("llm_parse_accuracy_at_least_90_percent", async () => {
     expect(phrasings.length).toBeGreaterThanOrEqual(50);
@@ -269,18 +276,3 @@ describe("LLM providers", () => {
     expect(right / phrasings.length, wrong.join("\n")).toBeGreaterThanOrEqual(0.9);
   }, 300_000);
 });
-
-/** Same kind and fields; names match on any shared word ("Saka" vs "Bukayo Saka"). */
-function matches(got: unknown, want: Record<string, unknown>): boolean {
-  if ("none" in want) return got === null; // plain chat: no market
-  if (!got || typeof got !== "object") return false;
-  if ("refuse" in want) return "refuse" in got;
-  if ("clarify" in want) return "clarify" in got;
-  if (!("claim" in got)) return false;
-  const c = (got as { claim: Record<string, unknown> }).claim;
-  const words = (v: unknown) => String(v).toLowerCase().normalize("NFD").replace(/[^a-z0-9 ]/g, "").split(" ");
-  return Object.entries(want).every(([k, v]) => {
-    if (["player", "team", "opponent"].includes(k)) return words(v).some((w) => words(c[k]).includes(w));
-    return c[k] === v;
-  });
-}

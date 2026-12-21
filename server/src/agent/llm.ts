@@ -1,6 +1,6 @@
 // Free-tier LLMs for reading claims (spec D18): Groq first, then Gemini. Answers are validated
-// before use; anything malformed is ignored. A provider that hits its quota is skipped until the
-// next hour, and when none is left the caller uses the rule-based parser.
+// before use; anything malformed is ignored. A provider that hits its rate limit is skipped for as
+// long as it asks (Retry-After), and when none is left the caller uses the rule-based parser.
 import { z } from "zod";
 
 import { ClaimSchema, type ParseCtx, type ParseResult, type ParsedClaim } from "./claim.js";
@@ -31,7 +31,7 @@ Claim fields (leave out anything not said):
 - result: for half_time, "team" (team leads at the break) or "draw"
 - minute: for goal_before, the minute ("goal before 10 minutes" is 10)
 - when: "today", "tomorrow", a weekday like "saturday", or YYYY-MM-DD; leave out if not said
-Rules: "over 2.5 goals" is op gte n 3; "under 2.5" is op lte n 2; "brace" is 2 goals, "hat-trick" 3;
+Rules: a number with no "exactly" means at least that many ("Saka scores 2", "5 saves" are op gte); "over 2.5 goals" is op gte n 3; "under 2.5" is op lte n 2; "brace" is 2 goals, "hat-trick" 3;
 "to score" alone is goals gte 1; "booked"/"carded"/"collect yellow" is stat booked gte 1; "keep a clean sheet" is clean_sheet;
 "both teams to score"/"BTTS"/"GG" is both_teams_score; "win" with no opponent is team_win without opponent;
 Pidgin: "go" means will ("Saka go score"), "dey" can mean is, "no go" means will not.
@@ -50,7 +50,19 @@ function dropEmpty(v: unknown): unknown {
   return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null && x !== undefined && x !== "").map(([k, x]) => [k, dropEmpty(x)]));
 }
 
-const nextHour = (d: Date) => new Date(Math.floor(d.getTime() / 3_600_000) * 3_600_000 + 3_600_000);
+/**
+ * How long to leave a provider alone after a 429: what its Retry-After header says (seconds or an
+ * HTTP date), else a minute. Free tiers limit requests per minute, so a short pause is enough;
+ * a daily quota answers with a long Retry-After.
+ */
+function retryAfter(res: Response, now: Date): Date {
+  const h = res.headers.get("retry-after");
+  const secs = h && /^\d+(\.\d+)?$/.test(h.trim()) ? Number(h) : NaN;
+  if (Number.isFinite(secs)) return new Date(now.getTime() + Math.max(1, secs) * 1000);
+  const at = h ? Date.parse(h) : NaN;
+  if (Number.isFinite(at) && at > now.getTime()) return new Date(at);
+  return new Date(now.getTime() + 60_000);
+}
 
 export class LlmChain {
   private pausedUntil = new Map<string, Date>();
@@ -131,7 +143,7 @@ export class LlmChain {
             }),
           });
     if (res.status === 429) {
-      this.pausedUntil.set(p.name, nextHour(this.now()));
+      this.pausedUntil.set(p.name, retryAfter(res, this.now()));
       return undefined;
     }
     if (!res.ok) return undefined;
@@ -140,13 +152,18 @@ export class LlmChain {
   }
 }
 
+export const DEFAULT_MODELS = { groq: "llama-3.3-70b-versatile", gemini: "gemini-2.5-flash" } as const;
+
+/** One provider's settings from the environment, or undefined without a key. */
+export function providerFromEnv(name: "groq" | "gemini", env: Record<string, string | undefined>): LlmProviderConfig | undefined {
+  const apiKey = name === "groq" ? env.GROQ_API_KEY : env.GEMINI_API_KEY;
+  const model = (name === "groq" ? env.AGENT_MODEL_GROQ : env.AGENT_MODEL_GEMINI) || DEFAULT_MODELS[name];
+  return apiKey ? { name, apiKey, model } : undefined;
+}
+
 /** Providers from the environment, in AGENT_PROVIDERS order; those without a key are left out. */
 export function llmFromEnv(env: Record<string, string | undefined>, fetchFn: typeof fetch = fetch): LlmChain {
   const order = (env.AGENT_PROVIDERS ?? "groq,gemini").split(",").map((s) => s.trim());
-  const list: LlmProviderConfig[] = [];
-  for (const name of order) {
-    if (name === "groq" && env.GROQ_API_KEY) list.push({ name, apiKey: env.GROQ_API_KEY, model: env.AGENT_MODEL_GROQ ?? "llama-3.3-70b-versatile" });
-    if (name === "gemini" && env.GEMINI_API_KEY) list.push({ name, apiKey: env.GEMINI_API_KEY, model: env.AGENT_MODEL_GEMINI ?? "gemini-2.5-flash" });
-  }
-  return new LlmChain(list, fetchFn);
+  const list = order.flatMap((n) => (n === "groq" || n === "gemini" ? [providerFromEnv(n, env)].filter((x) => !!x) : []));
+  return new LlmChain(list as LlmProviderConfig[], fetchFn);
 }
