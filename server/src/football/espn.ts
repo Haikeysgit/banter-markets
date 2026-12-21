@@ -16,6 +16,9 @@ function status(name: string): FixtureStatus {
 
 const ymd = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, "");
 const num = (v: unknown) => (v === undefined || v === null || v === "" ? null : Number(v));
+const EXTRA_TIME = /AET|PEN|EXTRA|SHOOTOUT/;
+/** Key event type, from the live API's nested { text } shape. */
+const eventText = (k: any) => String(k.type?.text ?? "");
 
 export class EspnProvider implements FootballProvider {
   readonly id = "espn";
@@ -27,7 +30,9 @@ export class EspnProvider implements FootballProvider {
     const home = side("home");
     const away = side("away");
     const kickoffUtc = new Date(ev.date ?? comp.date);
-    const st = status(comp.status?.type?.name ?? ev.status?.type?.name ?? "");
+    const statusName = comp.status?.type?.name ?? ev.status?.type?.name ?? "";
+    const st = status(statusName);
+    const wentToExtraTime = EXTRA_TIME.test(statusName);
     const hk = teamKey(home.team.displayName);
     const ak = teamKey(away.team.displayName);
     return {
@@ -38,7 +43,9 @@ export class EspnProvider implements FootballProvider {
       away: { key: ak, name: away.team.displayName },
       kickoffUtc,
       status: st,
-      score90: st === "finished" ? { home: Number(home.score), away: Number(away.score) } : undefined,
+      // The listed score includes extra time; only getFixture can rebuild the 90-minute score.
+      score90: st === "finished" && !wentToExtraTime ? { home: Number(home.score), away: Number(away.score) } : undefined,
+      ...(wentToExtraTime ? { wentToExtraTime } : {}),
     };
   }
 
@@ -68,7 +75,7 @@ export class EspnProvider implements FootballProvider {
     const comp = got.s.header.competitions[0];
     const f = this.toFixture(got.league, { id: got.id, date: comp.date, competitions: [comp] });
     // Extra time and shootouts never count: rebuild the 90-minute score from regulation goals.
-    if (f.status === "finished" && /AET|PEN|EXTRA|SHOOTOUT/.test(comp.status?.type?.name ?? "")) {
+    if (f.status === "finished" && f.wentToExtraTime) {
       const regulation = this.events(got.s, f).filter((e) => e.period <= 2 && e.type !== "yellow" && e.type !== "red");
       f.score90 = { home: regulation.filter((e) => e.teamKey === f.home.key).length, away: regulation.filter((e) => e.teamKey === f.away.key).length };
     }
@@ -78,7 +85,7 @@ export class EspnProvider implements FootballProvider {
   private events(s: any, f: Fixture): (MatchEvent & { period: number })[] {
     const out: (MatchEvent & { period: number })[] = [];
     for (const k of s.keyEvents ?? []) {
-      const t = String(k.type ?? "");
+      const t = eventText(k);
       let type: MatchEvent["type"] | undefined;
       if (/^Own Goal/.test(t)) type = "own_goal";
       else if (/^Penalty - Scored/.test(t)) type = "penalty_goal";
@@ -86,9 +93,10 @@ export class EspnProvider implements FootballProvider {
       else if (/^Yellow Card/.test(t)) type = "yellow";
       else if (/^Red Card/.test(t)) type = "red";
       if (!type || !k.team) continue;
-      const minute = Number(String(k.clock ?? "0").split("'")[0]) || 0;
+      // "45'+2'" is minute 45: stoppage time counts at the half's last minute.
+      const minute = Number(String(k.clock?.displayValue ?? "0").split("'")[0]) || 0;
       // ESPN credits an own goal to the team that benefits; keep that, the scoreline depends on it.
-      out.push({ minute, period: Number(k.period ?? 1), type, teamKey: teamKey(k.team.displayName), playerName: k.participants?.[0]?.athlete?.displayName });
+      out.push({ minute, period: Number(k.period?.number ?? 1), type, teamKey: teamKey(k.team.displayName), playerName: k.participants?.[0]?.athlete?.displayName });
     }
     return out;
   }
@@ -98,7 +106,7 @@ export class EspnProvider implements FootballProvider {
     if (!got) return null;
     const pens = new Map<string, number>();
     for (const k of got.s.keyEvents ?? []) {
-      if (/^Penalty - Scored/.test(String(k.type))) {
+      if (/^Penalty - Scored/.test(eventText(k))) {
         const n = k.participants?.[0]?.athlete?.displayName;
         if (n) pens.set(n, (pens.get(n) ?? 0) + 1);
       }
@@ -158,7 +166,7 @@ export class EspnProvider implements FootballProvider {
       };
     });
     const players = (await this.getPlayerStats(providerId)) ?? [];
-    return { players, teams, events: this.events(got.s, f).map(({ period: _p, ...e }) => e) };
+    return { players, teams, events: this.events(got.s, f) };
   }
 
   async getLineups(providerId: string): Promise<Lineup | null> {

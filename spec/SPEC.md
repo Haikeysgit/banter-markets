@@ -182,6 +182,14 @@ Fallback with no LLM key: a rule-based parser handles at least these patterns: `
 
 Extra time and penalty shootouts never count. Rule text is shown on every card.
 
+**Fine print (server/src/resolver/rules.ts, 2026-12-21).**
+- "Goal before minute N" means a goal with a match clock before N. A goal in minute 9 is not before 9'. Stoppage time counts at the half's last minute (45 or 90), so a 90+3' goal is not before 90'.
+- "First scorer" skips own goals. If the only goals are own goals, every first-scorer market is NO.
+- "Booked" means at least one yellow or red card.
+- Player names must match exactly one player on that team. Otherwise the source answers UNKNOWN, and after 72 hours the market voids. It never guesses.
+- Event-based markets (first scorer, goal before minute N, half-time result) answer UNKNOWN when the source's goal events don't add up to the 90-minute score.
+- In a match that went to extra time, goals and cards are counted from regulation-time events. Stats that can't be split by period (shots, corners, assists and so on) answer UNKNOWN, and those markets void after 72 hours.
+
 **Any settleable football claim (owner, 2026-12-21).** Friends can make unrealistic claims ("Saka scores 4", "12+ corners"). That is the point, as long as the stat exists in the match data. The table above shows examples, not a closed list. A market is built from a subject (player or team), a stat, a comparison (at least, exactly, or none) and a number, over 90 minutes plus stoppage. Odd claims still open between 10% and 90% (the p0 clamp), and the house's loss stays capped at `L`.
 
 | Stat | Player | Team | Sources (EPL) | Sources (other leagues) |

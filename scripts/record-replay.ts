@@ -36,7 +36,8 @@ function trimSummary(s: any) {
       team: pick(r.team, ["id", "displayName", "abbreviation"]),
       roster: (r.roster ?? []).map((p: any) => ({ starter: p.starter, subbedIn: p.subbedIn, subbedOut: p.subbedOut, athlete: pick(p.athlete, ["id", "displayName", "fullName", "lastName"]), stats: (p.stats ?? []).map((x: any) => pick(x, ["name", "value"])) })),
     })),
-    keyEvents: (s.keyEvents ?? []).map((k: any) => ({ type: k.type?.text, clock: k.clock?.displayValue, period: k.period?.number, team: k.team ? pick(k.team, ["id", "displayName"]) : undefined, participants: (k.participants ?? []).map((p: any) => ({ athlete: pick(p.athlete ?? {}, ["id", "displayName"]) })), scoringPlay: k.scoringPlay })),
+    // Same nesting as the live API, so the provider reads recordings and live data the same way.
+    keyEvents: (s.keyEvents ?? []).map((k: any) => ({ type: { text: k.type?.text }, clock: { displayValue: k.clock?.displayValue }, period: { number: k.period?.number }, team: k.team ? pick(k.team, ["id", "displayName"]) : undefined, participants: (k.participants ?? []).map((p: any) => ({ athlete: pick(p.athlete ?? {}, ["id", "displayName"]) })), scoringPlay: k.scoringPlay })),
   };
 }
 

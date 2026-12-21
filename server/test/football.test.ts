@@ -5,6 +5,7 @@ import { EspnProvider } from "../src/football/espn.js";
 import { FplProvider } from "../src/football/fpl.js";
 import { RateLimiter } from "../src/football/http.js";
 import { replayFetch } from "../src/football/replayProvider.js";
+import type { FetchJson } from "../src/football/types.js";
 
 // Real recorded matches (scripts/record-replay.ts): Premier League gameweeks 14-15, 2026-27.
 const fetchJson = replayFetch("../fixtures/replay");
@@ -57,6 +58,46 @@ describe("providers", () => {
     const laliga = (await espn.getFixtures(new Date("2026-12-13T00:00:00Z"), new Date("2026-12-13T23:59:59Z"))).filter((f) => f.league === "esp.1");
     expect(laliga.length).toBeGreaterThan(0);
     expect(fpl.leagues).toEqual(["eng.1"]);
+  });
+});
+
+describe("extra time", () => {
+  // A cup tie: 1-1 after 90 minutes, 2-1 after extra time. Same shape as ESPN's live API.
+  const goal = (min: number, period: number, team: string, name: string) => ({
+    type: { text: "Goal" }, clock: { displayValue: `${min}'` }, period: { number: period },
+    team: { displayName: team }, participants: [{ athlete: { displayName: name } }],
+  });
+  const comp = {
+    date: "2026-12-16T20:00:00Z",
+    status: { type: { name: "STATUS_FINAL_AET" } },
+    competitors: [
+      { homeAway: "home", score: "2", team: { displayName: "Arsenal" } },
+      { homeAway: "away", score: "1", team: { displayName: "Chelsea" } },
+    ],
+  };
+  const summary = {
+    header: { id: "1", competitions: [comp] }, boxscore: { teams: [] }, rosters: [],
+    keyEvents: [goal(30, 1, "Arsenal", "Bukayo Saka"), goal(80, 2, "Chelsea", "Cole Palmer"), goal(105, 3, "Arsenal", "Kai Havertz")],
+  };
+  const fake: FetchJson = async (url) =>
+    url.includes("/summary") ? summary : url.includes("/scoreboard") ? { events: [{ id: "1", date: comp.date, competitions: [comp] }] } : undefined;
+  const cup = new EspnProvider(fake, ["eng.1"]);
+
+  it("extra_time_goals_are_left_out_of_the_90_minute_score", async () => {
+    const f = (await cup.getFixture("eng.1:1"))!;
+    expect(f.wentToExtraTime).toBe(true);
+    expect(f.score90).toEqual({ home: 1, away: 1 });
+  });
+
+  it("scoreboard_cannot_split_extra_time_so_gives_no_score", async () => {
+    const [f] = await cup.getFixtures(new Date("2026-12-16T00:00:00Z"), new Date("2026-12-16T23:59:59Z"));
+    expect(f.wentToExtraTime).toBe(true);
+    expect(f.score90).toBeUndefined();
+  });
+
+  it("events_keep_their_period", async () => {
+    const m = (await cup.getMatchStats("eng.1:1"))!;
+    expect(m.events!.map((e) => [e.minute, e.period, e.playerName])).toEqual([[30, 1, "Bukayo Saka"], [80, 2, "Cole Palmer"], [105, 3, "Kai Havertz"]]);
   });
 });
 

@@ -16,6 +16,8 @@ export type Fixture = {
   status: FixtureStatus;
   /** Score after 90 minutes plus stoppage; extra time and shootouts never count. */
   score90?: { home: number; away: number };
+  /** Set when the match went to extra time or penalties: stats that can't be split by period can't settle. */
+  wentToExtraTime?: boolean;
 };
 
 export type PlayerStat = {
@@ -57,6 +59,8 @@ export type TeamStat = {
 
 export type MatchEvent = {
   minute: number;
+  /** 1 and 2 are the halves, 3 and 4 extra time, 5 the shootout. Absent when the source doesn't say. */
+  period?: number;
   type: "goal" | "penalty_goal" | "own_goal" | "yellow" | "red";
   teamKey: string;
   playerName?: string;
