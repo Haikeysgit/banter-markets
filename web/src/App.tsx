@@ -3,6 +3,7 @@ import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from "re
 
 import { Toaster } from "./components";
 import { Icon, IconSprite, type IconName } from "./icons";
+import { Logo } from "./components";
 import { CircleCrest } from "./components";
 import { LiveProvider, useCircles, useMe } from "./lib/data";
 import { Chat } from "./screens/Chat";
@@ -14,6 +15,7 @@ import { Leaderboard } from "./screens/Leaderboard";
 import { Ledger } from "./screens/Ledger";
 import { Matchday } from "./screens/Matchday";
 import { Profile } from "./screens/Profile";
+import { SharedMarket } from "./screens/SharedMarket";
 import { Start } from "./screens/Start";
 
 /** Phone tabs (five) and laptop rail; the ledger lives on the rail and behind the balance card. */
@@ -74,9 +76,7 @@ function Shell({ children }: { children: ReactNode }) {
     <div className="app">
       <nav className="rail" aria-label="Main">
         <NavLink className="wordmark" to="/home">
-          <span className="mark">
-            <Icon name="mark" />
-          </span>
+          <Logo />
           Banter Markets
         </NavLink>
         {NAV.map((n) => (
@@ -116,6 +116,7 @@ function Routed() {
         <Route path="/" element={me.isLoading ? null : signedIn ? <Navigate to="/home" replace /> : <Landing />} />
         <Route path="/start" element={<Start />} />
         <Route path="/join/:code" element={<Join />} />
+        <Route path="/m/:shareId" element={<SharedMarket />} />
         <Route path="/home" element={p(<Home />)} />
         <Route path="/circles" element={p(<Circles />)} />
         <Route path="/c/:id" element={p(<Chat />)} />

@@ -5,6 +5,8 @@
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",
     "@fastify/cookie": "^11.1.6",
+    "@fastify/static": "11.0.0",
+    "@resvg/resvg-js": "2.6.2",
     "@stellar/stellar-sdk": "17.4.0",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",

@@ -8,9 +8,14 @@ import type { Db } from "./db/client.js";
 import { circleRoutes } from "./circles/routes.js";
 import { Hub } from "./stream/hub.js";
 import { streamRoutes } from "./stream/routes.js";
+import fastifyStatic from "@fastify/static";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { ChallengeStore } from "./accounts/signers.js";
 import { EXPLORER } from "./chain/network.js";
 import { fxRoutes } from "./fx/routes.js";
+import { shareRoutes } from "./share/routes.js";
 import { marketRoutes } from "./markets/routes.js";
 import type { MarketsChain } from "./markets/service.js";
 
@@ -58,7 +63,18 @@ export function buildApp(deps: AppDeps) {
     circleRoutes(scope, { db: deps.db, hub, now, agent: deps.agent });
     streamRoutes(scope, { db: deps.db, hub, now });
     fxRoutes(scope, { db: deps.db, now });
+    shareRoutes(scope, { db: deps.db, now, origin: deps.config.webOrigin, webIndex: deps.config.webDist ? `${deps.config.webDist}/index.html` : undefined });
     if (deps.markets) marketRoutes(scope, { db: deps.db, chain: deps.markets, hub, now });
   });
+  // Production: the built web app from this same origin (cookies and passkeys need one site).
+  // Files are served as they are; any other page route gets the app, which routes in the browser.
+  const dist = deps.config.webDist;
+  if (dist && existsSync(join(dist, "index.html"))) {
+    app.register(fastifyStatic, { root: dist, prefix: "/", wildcard: false, index: ["index.html"] });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.url.startsWith("/api/") || req.method !== "GET") return reply.code(404).send({ error: "Not found." });
+      return reply.type("text/html; charset=utf-8").send(readFileSync(join(dist, "index.html"), "utf8"));
+    });
+  }
   return app;
 }

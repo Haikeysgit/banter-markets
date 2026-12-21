@@ -67,6 +67,8 @@ export type Member = { id: string; handle: string; displayName: string | null; r
 
 export type MarketCard = {
   id: string;
+  creatorId: string | null;
+  shared: boolean;
   circleId: string | null;
   question: string;
   kind: string;

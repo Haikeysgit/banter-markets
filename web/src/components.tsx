@@ -6,6 +6,11 @@ import type { FxView, MarketCard as Card } from "./lib/api";
 import { useFx } from "./lib/data";
 import { cents, formatNgn, formatRate, formatUsd, percent } from "./lib/money";
 
+/** The logo: one file (public/brand/mark.svg), so a new logo is a one-file change. */
+export function Logo({ size = 28 }: { size?: number }) {
+  return <img className="logo" src="/brand/mark.svg" alt="" width={size} height={size} />;
+}
+
 // ---------- money ----------
 
 const HIDE_KEY = "banter.hideBalance";

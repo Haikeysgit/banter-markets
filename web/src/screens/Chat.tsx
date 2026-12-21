@@ -139,6 +139,7 @@ function Line({ msg, myId, market, onBet, onChanged }: { msg: Message; myId?: st
           </span>
         </div>
         {market.status === "draft" ? <Draft m={market} onChanged={onChanged} /> : <MarketCard m={market} onBet={(s) => onBet(market, s)} />}
+        {market.status !== "draft" && market.creatorId === myId && <ShareButton m={market} />}
         <BetLines m={market} />
       </>
     );
@@ -164,6 +165,27 @@ function Line({ msg, myId, market, onBet, onChanged }: { msg: Message; myId?: st
         {msg.body}
       </div>
     </div>
+  );
+}
+
+/** The creator shares a market: a public link with a preview card, for WhatsApp and the rest. */
+function ShareButton({ m }: { m: Card }) {
+  const share = async () => {
+    try {
+      const { url } = await api<{ url: string }>(`/markets/${m.id}/share`, { body: {} });
+      if (navigator.share) await navigator.share({ title: m.question, text: `${m.question} Bet with me on Banter Markets.`, url }).catch(() => {});
+      else {
+        await navigator.clipboard.writeText(url);
+        toast("Share link copied");
+      }
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "Couldn't share. Try again.");
+    }
+  };
+  return (
+    <button type="button" className="sys fold" onClick={share}>
+      <Icon name="share" size={14} /> {m.shared ? "Share again" : "Share this market"}
+    </button>
   );
 }
 

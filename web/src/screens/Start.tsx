@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { Icon } from "../icons";
+import { Logo } from "../components";
 import { ApiError } from "../lib/api";
 import { canUsePasskey, hasDemoKeyHere, signIn, signUp } from "../lib/wallet";
 
@@ -19,9 +20,7 @@ function AuthFrame({ children }: { children: React.ReactNode }) {
             Back
           </Link>
           <Link className="wordmark" to="/">
-            <span className="mark">
-              <Icon name="mark" />
-            </span>
+            <Logo />
             Banter Markets
           </Link>
         </div>

@@ -169,3 +169,31 @@ test("passkey_sign_up_bet_and_sign_back_in", async ({ browser }) => {
   await expect(page).toHaveURL(/\/home/);
   await expect(page.locator(".hello")).toContainText(`@${h}`);
 });
+
+test("shared_link_lets_a_friend_bet_without_joining_the_circle", async ({ browser }) => {
+  const a = await newUser(browser, "ada");
+  const { url } = await newCircle(a.page, "Share Lads");
+  await liveMarket(a.page);
+  await expect(a.page.getByRole("button", { name: /Share this market/ })).toBeVisible(); // only the creator sees it
+  const marketId = await a.page.locator(".card.mk:not(.draft)").last().getAttribute("data-market");
+  const { url: link } = await (await a.page.request.post(`/api/markets/${marketId}/share`)).json();
+  const path = new URL(link).pathname;
+
+  // A friend outside the circle opens the link signed out: sees the market, picks YES, signs up, comes back.
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await page.goto(path);
+  await expect(page.locator(".card.mk .mk-q")).toHaveText("Will Bukayo Saka score against Chelsea?");
+  await page.getByRole("button", { name: /^Yes/ }).click();
+  await expect(page).toHaveURL(/\/start\?next=/);
+  await page.getByLabel("Handle").fill(handle("kemi"));
+  await page.getByRole("button", { name: "Try with a demo wallet instead" }).click();
+  await page.getByRole("button", { name: "Let's go" }).click();
+  await expect(page).toHaveURL(new RegExp(path));
+  await page.getByRole("button", { name: /^Yes/ }).click();
+  await page.getByRole("button", { name: "Confirm bet" }).click();
+  await expect(page.getByText("You're in.")).toBeVisible();
+  // Still not in the circle.
+  await page.goto(url);
+  await expect(page.getByText("You're not in this circle.")).toBeVisible();
+});

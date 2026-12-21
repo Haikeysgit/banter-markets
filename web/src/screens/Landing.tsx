@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 
 import { Icon } from "../icons";
+import { Logo } from "../components";
 
 export function Landing() {
   return (
@@ -8,9 +9,7 @@ export function Landing() {
       <div className="land">
         <div className="nav">
           <Link className="wordmark" to="/">
-            <span className="mark">
-              <Icon name="mark" />
-            </span>
+            <Logo />
             Banter Markets
           </Link>
           <Link className="btn ghost" style={{ height: 40, padding: "0 14px", fontSize: 14 }} to="/start?mode=signin">

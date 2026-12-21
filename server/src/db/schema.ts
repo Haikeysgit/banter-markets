@@ -96,6 +96,8 @@ export const markets = pgTable("markets", {
   resolverCheckedAt: ts("resolver_checked_at"),
   /** When every bettor and the house had been sent their payout or refund. */
   paidOutAt: ts("paid_out_at"),
+  /** Public link id (128-bit, base62) while the creator shares the market; null when not shared. */
+  shareId: text("share_id").unique(),
   /** BanterAI's 10-minute nudge and result announcement, each sent once. */
   nudgedAt: ts("nudged_at"),
   announcedAt: ts("announced_at"),

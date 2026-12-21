@@ -13,6 +13,8 @@ const Env = z.object({
   BANTER_DATA_DIR: z.string().default(fromRoot(".data")),
   BANTER_KEYS: z.string().min(1).optional(),
   DEPLOYMENTS_FILE: z.string().default(fromRoot("deployments/testnet.json")),
+  /** The built web app to serve from this origin in production (web/dist); off when missing. */
+  WEB_DIST: z.string().default(fromRoot("web/dist")),
   /** Where the web app is served; passkeys are bound to this site. */
   WEB_ORIGIN: z.string().url().default("http://localhost:5173"),
 });
@@ -26,6 +28,7 @@ export type Config = {
   keysJson?: string;
   deploymentsFile: string;
   webOrigin: string;
+  webDist?: string;
   /** WebAuthn relying party id: the web app's host name. */
   rpId: string;
 };
@@ -45,6 +48,7 @@ export function loadConfig(raw: Record<string, string | undefined> = process.env
     keysJson: e.BANTER_KEYS,
     deploymentsFile: e.DEPLOYMENTS_FILE,
     webOrigin: e.WEB_ORIGIN,
+    webDist: e.NODE_ENV === "test" ? undefined : e.WEB_DIST,
     rpId: new URL(e.WEB_ORIGIN).hostname,
   };
 }

@@ -88,13 +88,16 @@ async function loadMarket(db: Db, id: string): Promise<Market> {
   return m;
 }
 
+/** Circle markets are for members, unless the creator shared the link: then anyone may bet (never read the chat). */
 async function requireAccess(db: Db, user: User, m: Market) {
-  if (m.circleId && !(await isMember(db, user.id, m.circleId))) throw new HttpError(403, "This market belongs to a circle you're not in.");
+  if (m.circleId && !m.shareId && !(await isMember(db, user.id, m.circleId))) throw new HttpError(403, "This market belongs to a circle you're not in.");
 }
 
 export function view(m: Market) {
   return {
     id: m.id,
+    creatorId: m.creatorId,
+    shared: !!m.shareId,
     circleId: m.circleId,
     question: m.question,
     kind: m.kind,
@@ -140,7 +143,7 @@ export async function openMarket(db: Db, chain: MarketsChain, hub: Hub, user: Us
  * price, or the opening price), the pot, who's in, and the viewer's own position with its locked
  * payout ("You: NO $10.00 · pays $26.32").
  */
-async function card(db: Db, m: Market, viewerId: string) {
+export async function card(db: Db, m: Market, viewerId: string) {
   const rows = await db
     .select({ userId: bets.userId, handle: users.handle, side: bets.side, amount: bets.amount, shares: bets.shares, yesBpsAfter: bets.yesBpsAfter, at: bets.createdAt })
     .from(bets)
