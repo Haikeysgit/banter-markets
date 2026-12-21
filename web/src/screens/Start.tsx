@@ -8,6 +8,63 @@ import { canUsePasskey, hasDemoKeyHere, signIn, signUp } from "../lib/wallet";
 
 const HANDLE = /^[a-z0-9_]{3,20}$/;
 
+/** The landing page's look around the sign-up card: a way back, the photo, and why it's easy. */
+function AuthFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <section className="screen on auth" data-screen="start">
+      <div className="land">
+        <div className="nav">
+          <Link className="btn ghost auth-back" to="/">
+            <Icon name="back" />
+            Back
+          </Link>
+          <Link className="wordmark" to="/">
+            <span className="mark">
+              <Icon name="mark" />
+            </span>
+            Banter Markets
+          </Link>
+        </div>
+        <div className="auth-grid">
+          <div>
+            {children}
+            <ul className="perks">
+              <li>
+                <Icon name="auth" />
+                No password. Your phone's own lock confirms it's you.
+              </li>
+              <li>
+                <Icon name="plus" />
+                $1,000 of free test dollars to start.
+              </li>
+              <li>
+                <Icon name="shield" />
+                Fees are on us, and nobody but you can move your money.
+              </li>
+            </ul>
+          </div>
+          <figure className="photo auth-photo">
+            <img src="https://images.unsplash.com/photo-1730933900185-6bf7eeefe23f?q=80&w=1200&auto=format&fit=crop" alt="Friends watching a football match on a television" />
+            <figcaption>
+              Photo: <a href="https://unsplash.com/photos/F1j5txbVebE">Ibrahim Guetar, Unsplash</a>
+            </figcaption>
+            <div className="card float auth-float">
+              <span className="ok">
+                <Icon name="check" size={16} />
+              </span>
+              <span>
+                <b>@tunde called it</b>
+                <br />
+                <span className="muted">Paid on Stellar the moment the match settled</span>
+              </span>
+            </div>
+          </figure>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /**
  * Sign up in one step, like any good app: pick a handle, confirm with the phone's own lock (the
  * passkey becomes your wallet), and you're in with $1,000 of test dollars. Signing in is one tap.
@@ -48,7 +105,7 @@ export function Start() {
 
   if (welcome) {
     return (
-      <section className="screen on start" data-screen="start">
+      <AuthFrame>
         <div className="start-box">
           <div className="done">
             <div className="ok">
@@ -61,19 +118,13 @@ export function Start() {
             Let's go
           </button>
         </div>
-      </section>
+      </AuthFrame>
     );
   }
 
   return (
-    <section className="screen on start" data-screen="start">
+    <AuthFrame>
       <div className="start-box">
-        <Link className="wordmark" to="/" style={{ marginBottom: 22 }}>
-          <span className="mark">
-            <Icon name="mark" />
-          </span>
-          Banter Markets
-        </Link>
 
         {mode === "signup" ? (
           <form
@@ -93,11 +144,7 @@ export function Start() {
               {passkey && <Icon name="auth" />}
               {busy ? "Check your phone…" : "Continue"}
             </button>
-            <p className="muted start-note">
-              {passkey
-                ? "No password. Your phone's own lock confirms it's you, and keeps your money yours."
-                : "This browser can't use a passkey, so you'll get a demo wallet kept in this browser."}
-            </p>
+            {!passkey && <p className="muted start-note">This browser can't use a passkey, so you'll get a demo wallet kept in this browser.</p>}
           </form>
         ) : (
           <>
@@ -142,6 +189,6 @@ export function Start() {
           </p>
         )}
       </div>
-    </section>
+    </AuthFrame>
   );
 }

@@ -339,6 +339,8 @@ export async function submitBet(
     }
     if (e instanceof ContractCallError && e.code === ContractError.Closed) throw new HttpError(409, "Betting closed at kickoff.");
     if (e instanceof HttpError) throw e;
+    // Users get a calm message; operators need the cause.
+    console.error("bet submit failed", e);
     throw new HttpError(502, "The network didn't take the bet. Nothing was charged; try again.");
   }
 }

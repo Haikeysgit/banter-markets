@@ -5,12 +5,14 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 5173,
-    proxy: { "/api": { target: "http://localhost:8787", changeOrigin: false } },
+    port: Number(process.env.WEB_PORT ?? 5173),
+    strictPort: !!process.env.WEB_PORT,
+    proxy: { "/api": { target: `http://localhost:${process.env.API_PORT ?? 8787}`, changeOrigin: false } },
   },
   build: { outDir: "dist", sourcemap: true },
   test: {
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    exclude: ["e2e/**", "node_modules/**"],
     environment: "jsdom",
     testTimeout: 30_000,
   },

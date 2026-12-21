@@ -1,0 +1,171 @@
+import { expect, test, type Browser, type Page } from "@playwright/test";
+
+// Against the real app with a fake chain and fixtures (server/src/e2e). Handles are unique per test.
+let n = 0;
+const handle = (p: string) => `${p}${Date.now() % 100000}${n++}`;
+
+/** Sign up with a demo wallet and land on Home. */
+async function signUp(page: Page, h: string, next?: string) {
+  await page.goto(next ? `/start?next=${encodeURIComponent(next)}` : "/start");
+  await page.getByLabel("Handle").fill(h);
+  await page.getByRole("button", { name: "Try with a demo wallet instead" }).click();
+  await page.getByRole("button", { name: "Let's go" }).click();
+}
+
+async function newUser(browser: Browser, prefix: string, next?: string) {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  const h = handle(prefix);
+  await signUp(page, h, next);
+  return { page, h };
+}
+
+/** Create a circle and return its invite link and chat URL. */
+async function newCircle(page: Page, name: string) {
+  await page.goto("/circles?new=1");
+  await page.getByLabel("Circle name").fill(name);
+  await page.getByRole("button", { name: "Create circle" }).click();
+  const link = (await page.locator(".addr-box").textContent())!.trim();
+  await page.getByRole("button", { name: "Open circle" }).click();
+  await expect(page).toHaveURL(/\/c\//);
+  return { link, url: page.url() };
+}
+
+async function say(page: Page, text: string) {
+  const box = page.getByRole("textbox", { name: "Message" });
+  await box.fill(text);
+  await box.press("Escape");
+  await page.getByRole("button", { name: "Send" }).click();
+}
+
+/** Ask BanterAI for a market and open it on-chain. */
+async function liveMarket(page: Page, claim = "@BanterAI Saka will score") {
+  await say(page, claim);
+  await page.getByRole("button", { name: "Create market" }).click();
+  await expect(page.locator(".card.mk:not(.draft)").last()).toBeVisible();
+}
+
+test("invite_link_joins_circle", async ({ browser }) => {
+  const a = await newUser(browser, "ada");
+  const { link } = await newCircle(a.page, "Yaba Ballers");
+  const path = new URL(link).pathname;
+  // A friend opens the link signed out: sign up first, then straight into the circle.
+  const b = await newUser(browser, "tunde", path);
+  await expect(b.page).toHaveURL(/\/c\//);
+  await expect(b.page.locator(".bar h1")).toHaveText("Yaba Ballers");
+  await expect(b.page.locator(".bar p")).toContainText("2 members");
+});
+
+test("two_users_see_odds_update_within_3s", async ({ browser }) => {
+  const a = await newUser(browser, "ada");
+  const { link, url } = await newCircle(a.page, "Odds Watch");
+  const b = await newUser(browser, "tunde", new URL(link).pathname);
+  await a.page.goto(url);
+  await liveMarket(a.page);
+  const bChance = b.page.locator(".card.mk:not(.draft) .chance b").last();
+  await expect(bChance).toHaveText("50%");
+  // Ada bets $100 on YES; Tunde's screen moves within 3 seconds.
+  await a.page.getByRole("button", { name: /^Yes/ }).last().click();
+  await a.page.getByLabel("Amount in dollars").fill("100");
+  await a.page.getByRole("button", { name: "Confirm bet" }).click();
+  await expect(a.page.getByText("You're in.")).toBeVisible();
+  await expect(bChance).not.toHaveText("50%", { timeout: 3000 });
+  await expect(b.page.getByText(new RegExp(`@${a.h} took YES`))).toBeVisible({ timeout: 3000 });
+});
+
+test("bet_sheet_shows_locked_payout_equal_to_event_shares", async ({ browser }) => {
+  const a = await newUser(browser, "ada");
+  await newCircle(a.page, "Payout Check");
+  await liveMarket(a.page);
+  await a.page.getByRole("button", { name: /^Yes/ }).last().click();
+  await a.page.getByLabel("Amount in dollars").fill("10");
+  await expect(a.page.locator(".win b")).toHaveText(/^\$\d+\.\d\d$/); // the live quote has arrived
+  const quoted = (await a.page.locator(".win b").textContent())!.trim();
+  expect(quoted).toMatch(/^\$\d+\.\d\d$/);
+  await a.page.getByRole("button", { name: "Confirm bet" }).click();
+  // The payout the sheet promised is the one locked on-chain and the one the card shows.
+  await expect(a.page.getByText(`Payout locked: ${quoted} if YES.`)).toBeVisible();
+  await a.page.getByRole("button", { name: "Back to chat" }).click();
+  await expect(a.page.locator(".mine").last()).toContainText(`YES $10.00 · pays ${quoted}`);
+});
+
+test("create_race_shows_one_card", async ({ browser }) => {
+  const a = await newUser(browser, "ada");
+  const { link, url } = await newCircle(a.page, "Race Day");
+  const b = await newUser(browser, "tunde", new URL(link).pathname);
+  await a.page.goto(url);
+  await say(a.page, "@BanterAI Saka will score");
+  await expect(b.page.getByRole("button", { name: "Create market" })).toBeVisible();
+  await expect(a.page.getByRole("button", { name: "Create market" })).toBeVisible();
+  // Both tap Create at once: one market opens, and both see the same live card.
+  await Promise.all([a.page.getByRole("button", { name: "Create market" }).click(), b.page.getByRole("button", { name: "Create market" }).click()]);
+  for (const p of [a.page, b.page]) {
+    await expect(p.locator(".card.mk:not(.draft)")).toHaveCount(1);
+    await expect(p.locator(".card.mk.draft")).toHaveCount(0);
+  }
+  await expect(a.page.locator(".bar p")).toContainText("1 live market");
+});
+
+test("balance_eye_hides_all_balance_figures", async ({ browser }) => {
+  const a = await newUser(browser, "ada");
+  await expect(a.page.locator(".bal-val")).toHaveText("$1,000.00");
+  await a.page.getByRole("button", { name: "Hide balance" }).click();
+  await expect(a.page.locator(".bal-val")).toHaveText("••••••");
+  await a.page.reload(); // remembered on this device
+  await expect(a.page.locator(".bal-val")).toHaveText("••••••");
+  await newCircle(a.page, "Eye Test");
+  await liveMarket(a.page);
+  await a.page.getByRole("button", { name: /^Yes/ }).last().click();
+  await expect(a.page.locator(".facts").getByText("••••••")).toBeVisible(); // balance after
+  await expect(a.page.getByText("$990.00")).toHaveCount(0);
+});
+
+test("amount_input_rejects_malformed", async ({ browser }) => {
+  const a = await newUser(browser, "ada");
+  await newCircle(a.page, "Typo Lads");
+  await liveMarket(a.page);
+  await a.page.getByRole("button", { name: /^Yes/ }).last().click();
+  const amount = a.page.getByLabel("Amount in dollars");
+  const confirm = a.page.getByRole("button", { name: "Confirm bet" });
+  for (const bad of ["1,000", "10abc", "-5", "10.555", "0"]) {
+    await amount.fill(bad);
+    await expect(confirm, bad).toBeDisabled();
+    await expect(a.page.locator(".sheet.on .err")).toBeVisible();
+  }
+  await amount.fill("600");
+  await expect(a.page.locator(".sheet.on .err")).toHaveText("The most you can bet on one market is $500.00.");
+  await amount.fill("12.50");
+  await expect(confirm).toBeEnabled();
+});
+
+test("passkey_sign_up_bet_and_sign_back_in", async ({ browser }) => {
+  // A virtual authenticator stands in for the phone's secure hardware.
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  });
+  const h = handle("pk");
+  await page.goto("/start");
+  await page.getByLabel("Handle").fill(h);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Let's go" }).click();
+  await expect(page.locator(".hello")).toContainText(`@${h}`);
+  // Bet, signed by the passkey.
+  await newCircle(page, "Passkey FC");
+  await liveMarket(page);
+  await page.getByRole("button", { name: /^Yes/ }).last().click();
+  await page.getByRole("button", { name: "Confirm bet" }).click();
+  await expect(page.getByText("You're in.")).toBeVisible();
+  // Log out, then back in with the same passkey: the server checks the signature for real.
+  await page.goto("/profile");
+  await page.getByRole("button", { name: "Log out" }).first().click();
+  await page.locator(".sheet.on").getByRole("button", { name: "Log out" }).click();
+  await expect(page).toHaveURL("http://localhost:5174/");
+  await page.goto("/start?mode=signin");
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page).toHaveURL(/\/home/);
+  await expect(page.locator(".hello")).toContainText(`@${h}`);
+});

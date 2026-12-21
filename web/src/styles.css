@@ -469,5 +469,23 @@ button.link{color:var(--ink);font-weight:700;text-decoration:underline;text-unde
 .start-switch{font-size:13px;margin-top:18px;text-align:center}
 .start-demo{font-size:12.5px;margin-top:8px;text-align:center}
 .start-demo .link{color:var(--mute);font-weight:600}
-.screen.on.start{display:grid}
+
 .start .field input{font-family:inherit;font-size:16px}
+/* sign up / log in, in the landing page's world */
+.auth .auth-back{height:40px;padding:0 14px;font-size:14px;gap:6px}
+.auth .nav{justify-content:flex-start;gap:14px}
+.auth-grid{display:grid;gap:22px;margin-top:18px}
+.auth .start-box{max-width:none}
+.auth-photo{height:200px;order:-1}
+.auth-float{position:absolute;left:12px;bottom:12px;margin:0}
+.perks{list-style:none;margin:18px 4px 0;display:grid;gap:10px}
+.perks li{display:flex;gap:10px;align-items:center;font-size:13.5px;font-weight:600;color:var(--ink)}
+.perks svg.i{width:18px;height:18px;color:var(--mute)}
+@media (min-width:1024px){
+  .auth-grid{grid-template-columns:420px 1fr;gap:56px;align-items:center;margin-top:30px}
+  .auth-photo{height:560px;order:0}
+  .auth-float{left:24px;bottom:24px}
+}
+.auth-float{padding:10px 12px;display:flex;gap:10px;align-items:center;font-size:13px;box-shadow:var(--hi),var(--e3);max-width:calc(100% - 24px)}
+.auth-float .ok{width:30px;height:30px;flex:none;border-radius:50%;background:var(--yes-soft);color:var(--yes);display:grid;place-items:center}
+.auth .field input{font-family:inherit;font-size:16px}

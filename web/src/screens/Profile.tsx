@@ -1,6 +1,5 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 
 import { Avatar, Sheet, copy, shortAddr } from "../components";
 import { Icon } from "../icons";
@@ -10,8 +9,6 @@ import { logOut } from "../lib/wallet";
 
 export function Profile() {
   const me = useMe();
-  const qc = useQueryClient();
-  const nav = useNavigate();
   const [bye, setBye] = useState(false);
   const [busy, setBusy] = useState(false);
   const u = me.data?.user;
@@ -19,8 +16,8 @@ export function Profile() {
   const leave = async () => {
     setBusy(true);
     await logOut().catch(() => {});
-    qc.clear();
-    nav("/", { replace: true });
+    // A clean load of the landing page: nothing from the signed-in session stays in memory.
+    window.location.replace("/");
   };
   return (
     <section className="screen on" data-screen="profile">
