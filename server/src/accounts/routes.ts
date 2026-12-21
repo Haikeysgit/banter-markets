@@ -5,7 +5,8 @@ import type { Db } from "../db/client.js";
 import { eq } from "drizzle-orm";
 
 import { users } from "../db/schema.js";
-import { HttpError, assertCanRegister, endSession, grantFaucet, lowerLimits, newSession, registerUser, userForToken, type Chain } from "./service.js";
+import { leftToday } from "../markets/service.js";
+import { HttpError, assertCanRegister, faucetNextAt, endSession, grantFaucet, lowerLimits, newSession, registerUser, userForToken, type Chain } from "./service.js";
 import { ChallengeStore, SignerSchema, verifyDemo, verifyPasskey } from "./signers.js";
 
 export const SESSION_COOKIE = "banter_session";
@@ -96,7 +97,11 @@ export function accountRoutes(
     return lowerLimits(db, (await requireUser(db, req, now())).id, body.data);
   });
 
-  app.get("/api/me", async (req) => ({ user: publicUser(await requireUser(db, req, now())) }));
+  app.get("/api/me", async (req) => {
+    const u = await requireUser(db, req, now());
+    const [left, next] = await Promise.all([leftToday(db, u, now()), faucetNextAt(db, u.id, now())]);
+    return { user: publicUser(u), leftToday: left.toString(), faucetNextAt: next };
+  });
 }
 
 function publicUser(u: { id: string; handle: string; accountAddress: string; signerKind: string; isDemo: boolean; perBetLimit: bigint; dailyLimit: bigint }) {

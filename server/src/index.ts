@@ -77,6 +77,7 @@ const app = buildApp({
   config,
   hub,
   agent: banterAI,
+  contracts: { markets: deployment.markets, token: deployment.usdc },
   markets: {
     createMarket: (m) => onchain.createMarketOnChain(ctx, m),
     quote: (id, side, amount) => onchain.quote(ctx, id, side, amount),

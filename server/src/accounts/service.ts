@@ -92,6 +92,13 @@ export async function userForToken(db: Db, token: string | undefined, now: Date)
  * Grant $1,000 test USD if the user has had none in the last 24 hours. The grant row is written
  * under a lock on the user before minting, so two simultaneous taps cannot both be paid.
  */
+/** When the next free top-up is allowed, or null if it is allowed now. */
+export async function faucetNextAt(db: Db, userId: string, now: Date): Promise<string | null> {
+  const [last] = await db.select().from(faucetGrants).where(eq(faucetGrants.userId, userId)).orderBy(desc(faucetGrants.grantedAt)).limit(1);
+  if (!last || now.getTime() - last.grantedAt.getTime() >= DAY_MS) return null;
+  return new Date(last.grantedAt.getTime() + DAY_MS).toISOString();
+}
+
 export async function grantFaucet(db: Db, chain: Chain, userId: string, now: Date) {
   const grant = await db.transaction(async (tx) => {
     const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");

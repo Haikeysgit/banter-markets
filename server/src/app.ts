@@ -9,6 +9,7 @@ import { circleRoutes } from "./circles/routes.js";
 import { Hub } from "./stream/hub.js";
 import { streamRoutes } from "./stream/routes.js";
 import { ChallengeStore } from "./accounts/signers.js";
+import { EXPLORER } from "./chain/network.js";
 import { fxRoutes } from "./fx/routes.js";
 import { marketRoutes } from "./markets/routes.js";
 import type { MarketsChain } from "./markets/service.js";
@@ -16,7 +17,17 @@ import type { MarketsChain } from "./markets/service.js";
 /** BanterAI hears every member message after it is saved (agent/behaviors.ts). */
 export type AgentHook = { onMessage(m: { id: string; circleId: string; authorId: string | null; kind: string; body: string }): Promise<void> };
 
-export type AppDeps = { db: Db; config: Config; chain: Chain; markets?: MarketsChain; now?: () => Date; hub?: Hub; agent?: AgentHook };
+export type AppDeps = {
+  db: Db;
+  config: Config;
+  chain: Chain;
+  markets?: MarketsChain;
+  /** Contract ids the browser checks every bet against before signing. */
+  contracts?: { markets: string; token: string };
+  now?: () => Date;
+  hub?: Hub;
+  agent?: AgentHook;
+};
 
 export function buildApp(deps: AppDeps) {
   const app = Fastify({ logger: deps.config.env === "development" });
@@ -34,6 +45,7 @@ export function buildApp(deps: AppDeps) {
   app.decorate("hub", hub);
 
   app.get("/api/health", async () => ({ ok: true }));
+  app.get("/api/config", async () => ({ ...deps.contracts, network: "testnet", explorer: EXPLORER }));
   app.register(async (scope) => {
     accountRoutes(scope, {
       db: deps.db,

@@ -1,10 +1,10 @@
 // Circles: invite-only friend groups (max 50, D6) and their chat.
-import { and, count, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { randomInt } from "node:crypto";
 
 import { HttpError } from "../accounts/service.js";
 import type { Db } from "../db/client.js";
-import { circleMembers, circles, messages, users } from "../db/schema.js";
+import { circleMembers, circles, markets, messages, users } from "../db/schema.js";
 import type { Hub } from "../stream/hub.js";
 
 export const MAX_MEMBERS = 50;
@@ -150,7 +150,7 @@ export async function postAgentMessage(db: Db, hub: Hub, circleId: string, body:
 }
 
 /** The circles a user belongs to, with member count and last message, most recent first. */
-export async function myCircles(db: Db, userId: string) {
+export async function myCircles(db: Db, userId: string, now: Date) {
   const mine = await db
     .select({ id: circles.id, name: circles.name, inviteCode: circles.inviteCode, ownerId: circles.ownerId, isDemo: circles.isDemo })
     .from(circleMembers)
@@ -163,6 +163,12 @@ export async function myCircles(db: Db, userId: string) {
     .from(circleMembers)
     .where(inArray(circleMembers.circleId, ids))
     .groupBy(circleMembers.circleId);
+  // "N live" counts only markets still taking bets.
+  const live = await db
+    .select({ circleId: markets.circleId, n: count() })
+    .from(markets)
+    .where(and(inArray(markets.circleId, ids), eq(markets.status, "open"), gt(markets.closeAt, now)))
+    .groupBy(markets.circleId);
   const out = [];
   for (const c of mine) {
     const [last] = await db
@@ -175,6 +181,7 @@ export async function myCircles(db: Db, userId: string) {
     out.push({
       ...c,
       members: counts.find((x) => x.circleId === c.id)?.n ?? 0,
+      liveMarkets: live.find((x) => x.circleId === c.id)?.n ?? 0,
       lastMessage: last ? shape(last) : null,
     });
   }

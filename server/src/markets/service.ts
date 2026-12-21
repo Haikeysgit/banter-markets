@@ -19,7 +19,7 @@ export type MarketsChain = {
   createMarket(m: { onchainId: Buffer; closeTs: number; liquidity: bigint; p0Bps: number; metaHash: Buffer }): Promise<string>;
   quote(onchainId: Buffer, side: Side, amount: bigint): Promise<bigint>;
   priceBps(onchainId: Buffer): Promise<{ yes: number; no: number }>;
-  prepareBuy(p: { buyer: string; onchainId: Buffer; side: Side; amount: bigint; minShares: bigint }): Promise<{ authEntries: string[]; invocation: string }>;
+  prepareBuy(p: { buyer: string; onchainId: Buffer; side: Side; amount: bigint; minShares: bigint }): Promise<{ authEntries: string[]; invocation: string; expirationLedger: number }>;
   submitBuy(signedAuth: string[], invocation: string, caller: { userId: string; ip?: string; system?: boolean }): Promise<{ hash: string; shares: bigint }>;
   balanceOf(address: string): Promise<bigint>;
 };
@@ -176,6 +176,12 @@ export async function marketDetail(db: Db, user: User, id: string) {
   return card(db, m, user.id);
 }
 
+/** What the user can still bet today under their daily limit. */
+export async function leftToday(db: Db, user: User, now: Date): Promise<bigint> {
+  const spent = await spentToday(db, user.id, now);
+  return user.dailyLimit > spent ? user.dailyLimit - spent : 0n;
+}
+
 /** "Not now" on a draft card: BanterAI drops the conversation. The draft stays, unopened. */
 export async function dismissDraft(db: Db, user: User, id: string) {
   const m = await loadMarket(db, id);
@@ -203,7 +209,7 @@ function parseAmount(raw: unknown): bigint {
 }
 
 /** Money committed today: bets being submitted or done in the last 24 hours. */
-async function spentToday(db: Db, userId: string, now: Date): Promise<bigint> {
+export async function spentToday(db: Db, userId: string, now: Date): Promise<bigint> {
   const [row] = await db
     .select({ total: sql<string>`coalesce(sum(${betSubmissions.amount}), 0)` })
     .from(betSubmissions)

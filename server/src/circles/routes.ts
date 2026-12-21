@@ -12,7 +12,7 @@ export function circleRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now
   const { db, hub, now } = deps;
   const user = (req: Parameters<typeof requireUser>[1]) => requireUser(db, req, now());
 
-  app.get("/api/circles", async (req) => ({ circles: await myCircles(db, (await user(req)).id) }));
+  app.get("/api/circles", async (req) => ({ circles: await myCircles(db, (await user(req)).id, now()) }));
 
   app.post("/api/circles", async (req, reply) => {
     const body = z.object({ name: z.string() }).safeParse(req.body);

@@ -67,13 +67,14 @@ export async function priceBps(ctx: ChainCtx, onchainId: Buffer): Promise<{ yes:
 export async function prepareBuy(
   ctx: ChainCtx,
   p: { buyer: string; onchainId: Buffer; side: Side; amount: bigint; minShares: bigint },
-): Promise<{ authEntries: string[]; invocation: string }> {
+): Promise<{ authEntries: string[]; invocation: string; expirationLedger: number }> {
   const op = call(ctx.markets, "buy", [new Address(p.buyer).toScVal(), bytes(p.onchainId), sideScVal(p.side), i128(p.amount), i128(p.minShares)]);
   const tx = await buildTx(ctx.sponsor.publicKey(), op);
   const sim = await (ctx.rpc ?? defaultRpc).simulateTransaction(tx);
   if (rpc.Api.isSimulationError(sim)) throw new ContractCallError(sim.error);
   const fn = (op as any).body.invokeHostFunctionOp.hostFunction as xdr.HostFunction;
-  return { authEntries: (sim.result?.auth ?? []).map((a) => a.toXDR("base64")), invocation: fn.toXDR("base64") };
+  // The signature stays valid for about 5 minutes (60 ledgers): long enough to confirm on the device.
+  return { authEntries: (sim.result?.auth ?? []).map((a) => a.toXDR("base64")), invocation: fn.toXDR("base64"), expirationLedger: sim.latestLedger + 60 };
 }
 
 /** Pay for and submit a signed bet. The shares returned are the locked payout. */

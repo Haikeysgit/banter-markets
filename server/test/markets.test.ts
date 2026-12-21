@@ -39,7 +39,7 @@ async function harness() {
       return { yes: 5000, no: 5000 };
     },
     async prepareBuy() {
-      return { authEntries: ["AAAA"], invocation: "BBBB" };
+      return { authEntries: ["AAAA"], invocation: "BBBB", expirationLedger: 1060 };
     },
     async submitBuy(signedAuth) {
       state.submits++;
@@ -55,6 +55,7 @@ async function harness() {
     config: loadConfig({ NODE_ENV: "test" }),
     chain: testChain(),
     markets: chain,
+    contracts: { markets: "CMARKETS", token: "CTOKEN" },
     now: () => clock.now,
   });
   const tunde = await register(app, "tunde", addr());
@@ -174,6 +175,39 @@ describe("markets", () => {
     h.state.balance = 734n * USD;
     const res = await h.app.inject({ method: "GET", url: "/api/me/balance", headers: { cookie: h.tunde.cookie } });
     expect(res.json()).toEqual({ balance: String(734n * USD) });
+  });
+
+  it("prepare_tells_the_browser_what_to_sign_and_until_when", async () => {
+    h = await harness();
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    const res = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(10n * USD) });
+    expect(res.json()).toMatchObject({ authEntries: ["AAAA"], invocation: "BBBB", expirationLedger: 1060 });
+  });
+
+  it("app_config_names_the_contracts_the_browser_checks", async () => {
+    h = await harness();
+    const res = await h.app.inject({ method: "GET", url: "/api/config" });
+    expect(res.json()).toEqual({ markets: "CMARKETS", token: "CTOKEN", network: "testnet", explorer: "https://stellar.expert/explorer/testnet/tx/" });
+  });
+
+  it("circle_list_counts_only_markets_still_taking_bets", async () => {
+    h = await harness();
+    const list = async () => (await h!.app.inject({ method: "GET", url: "/api/circles", headers: { cookie: h!.tunde.cookie } })).json().circles[0];
+    expect((await list()).liveMarkets).toBe(0); // a draft isn't live
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    expect((await list()).liveMarkets).toBe(1);
+    h.clock.now = new Date("2026-12-22T17:30:00Z"); // kickoff: betting closed
+    expect((await list()).liveMarkets).toBe(0);
+  });
+
+  it("me_says_how_much_is_left_today_and_when_the_next_top_up_is", async () => {
+    h = await harness();
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    const me = async () => (await h!.app.inject({ method: "GET", url: "/api/me", headers: { cookie: h!.tunde.cookie } })).json();
+    expect(await me()).toMatchObject({ leftToday: String(1_000n * USD), faucetNextAt: "2026-12-22T12:00:00.000Z" });
+    const prep = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(40n * USD) });
+    await post(h, "/api/bets/submit", h.tunde.cookie, { marketId: h.draft.id, signedAuth: ["S1"], invocation: prep.json().invocation });
+    expect((await me()).leftToday).toBe(String(960n * USD));
   });
 
   it("prepare_rejects_amount_above_user_limit", async () => {
