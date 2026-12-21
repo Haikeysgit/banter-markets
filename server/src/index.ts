@@ -26,6 +26,7 @@ import { WATCH_EVERY_MS, watchFixtures } from "./resolver/fixtureWatch.js";
 import { Resolver, type ResolverDeps } from "./resolver/worker.js";
 import { BanterAI } from "./agent/behaviors.js";
 import { FxWorker } from "./fx/worker.js";
+import { runMatchday } from "./markets/matchday.js";
 import { llmFromEnv } from "./agent/llm.js";
 import { buildPlayerDirectory, type PlayerCandidate } from "./football/entityIndex.js";
 
@@ -129,6 +130,23 @@ new Indexer({ db, hub, rpc, contractId: deployment.markets, startLedger, log: (m
 
 // Naira estimate from the street rate, every 30 minutes.
 new FxWorker({ db, hub, now: () => new Date() }).start();
+
+// Matchday: public markets for the next 36 hours of Premier League and Champions League. Runs at
+// start and hourly; each run only opens what's missing.
+const matchday = () =>
+  runMatchday({
+    db,
+    hub,
+    chain: { createMarket: (m) => onchain.createMarketOnChain(ctx, m) },
+    draft: { espn, fpl, players },
+    topScorer: async (teamKey) => {
+      const squad = (await fpl.squads()).filter((p) => p.teamKey === teamKey && p.seasonGoals > 0);
+      return squad.sort((a, b) => b.seasonGoals - a.seasonGoals)[0]?.name;
+    },
+    now: () => new Date(),
+  }).catch((e) => console.error("matchday failed", e));
+setTimeout(() => void matchday(), 60_000); // after the player list's first build
+setInterval(() => void matchday(), 3_600_000);
 
 // BanterAI's nudges and result announcements.
 setInterval(() => void banterAI.tick().catch((e) => console.error("BanterAI pass failed", e)), 60_000);

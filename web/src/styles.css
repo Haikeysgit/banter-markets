@@ -492,3 +492,6 @@ button.link{color:var(--ink);font-weight:700;text-decoration:underline;text-unde
 /* Photo credit: present, quiet, off the picture. */
 .credit{margin-top:14px;font-size:11.5px;color:var(--soft)}
 .credit a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.rules-link{display:inline-flex;align-items:center;gap:3px;margin-top:8px;font-size:12px;font-weight:700;color:var(--mute)}
+.rules-link:hover{color:var(--ink)}
+.rules-link + .rule{margin-top:6px}

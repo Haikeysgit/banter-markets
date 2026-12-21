@@ -69,14 +69,14 @@ export class FplProvider implements FootballProvider {
   }
 
   /** Every Premier League player with name, short name and team, from one cached request. */
-  async squads(): Promise<{ playerKey: string; name: string; shortName: string; teamKey: string }[]> {
+  async squads(): Promise<{ playerKey: string; name: string; shortName: string; teamKey: string; seasonGoals: number }[]> {
     const boot = await this.bootstrap();
     if (!boot) return [];
     const out = [];
     for (const e of boot.elements) {
       const team = await this.teamOf(e.team);
       const name = `${e.first_name} ${e.second_name}`;
-      out.push({ playerKey: `${team.key}:${slug(name)}`, name, shortName: e.web_name as string, teamKey: team.key });
+      out.push({ playerKey: `${team.key}:${slug(name)}`, name, shortName: e.web_name as string, teamKey: team.key, seasonGoals: Number(e.goals_scored ?? 0) });
     }
     return out;
   }

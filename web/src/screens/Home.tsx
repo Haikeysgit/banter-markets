@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { CircleCrest, HIDDEN, Naira, useBalanceHidden } from "../components";
+import { CircleCrest, HIDDEN, MarketCard, Naira, useBalanceHidden } from "../components";
 import { Icon } from "../icons";
-import { useBalance, useCircles, useMe } from "../lib/data";
+import type { MarketCard as Card } from "../lib/api";
+import { useBalance, useCircles, useMatchday, useMe, useMyBets } from "../lib/data";
+import { BetSheet } from "./BetSheet";
 import { formatUsd } from "../lib/money";
 import { MoneySheet, type MoneyPane } from "./Money";
 
@@ -62,6 +64,10 @@ export function Home() {
   const me = useMe();
   const circles = useCircles();
   const [money, setMoney] = useState<MoneyPane | null>(null);
+  const [bet, setBet] = useState<{ market: Card; side: "yes" | "no" } | null>(null);
+  const myBets = useMyBets();
+  const matchday = useMatchday();
+  const openBets = (myBets.data ?? []).filter((m) => m.status === "open");
   const handle = me.data?.user.handle ?? "";
   return (
     <section className="screen on" data-screen="home">
@@ -109,8 +115,33 @@ export function Home() {
             </Link>
           </div>
         )}
+        {openBets.length > 0 && (
+          <>
+            <div className="h2">
+              Your open bets <Link to="/ledger">Ledger</Link>
+            </div>
+            <div className="stack">
+              {openBets.slice(0, 3).map((m) => (
+                <MarketCard key={m.id} m={m} onBet={(side) => setBet({ market: m, side })} />
+              ))}
+            </div>
+          </>
+        )}
+        {(matchday.data?.length ?? 0) > 0 && (
+          <>
+            <div className="h2">
+              Today on Matchday <Link to="/matchday">All markets</Link>
+            </div>
+            <div className="stack">
+              {matchday.data!.filter((m) => m.status === "open").slice(0, 2).map((m) => (
+                <MarketCard key={m.id} m={m} onBet={(side) => setBet({ market: m, side })} />
+              ))}
+            </div>
+          </>
+        )}
       </div>
       <MoneySheet pane={money} onClose={() => setMoney(null)} onPane={setMoney} />
+      <BetSheet bet={bet} onClose={() => setBet(null)} />
     </section>
   );
 }

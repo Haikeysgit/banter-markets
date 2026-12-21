@@ -4,7 +4,10 @@ import { requireUser } from "../accounts/routes.js";
 import type { Db } from "../db/client.js";
 import type { Hub } from "../stream/hub.js";
 import { prepareWithdraw, submitWithdraw } from "../wallet/service.js";
-import { circleMarkets, dismissDraft, ledger, marketDetail, openMarket, prepareBet, quoteMarket, submitBet, type MarketsChain } from "./service.js";
+import { HttpError } from "../accounts/service.js";
+import { isMember } from "../circles/service.js";
+import { leaderboard } from "./leaderboard.js";
+import { circleMarkets, dismissDraft, ledger, marketDetail, matchdayMarkets, myBets, openMarket, prepareBet, quoteMarket, submitBet, type MarketsChain } from "./service.js";
 
 export function marketRoutes(app: FastifyInstance, deps: { db: Db; chain: MarketsChain; hub: Hub; now: () => Date }) {
   const { db, chain, hub, now } = deps;
@@ -15,6 +18,19 @@ export function marketRoutes(app: FastifyInstance, deps: { db: Db; chain: Market
   app.get<{ Params: { id: string } }>("/api/circles/:id/markets", async (req) => ({ markets: await circleMarkets(db, await user(req), req.params.id) }));
 
   app.get<{ Params: { id: string } }>("/api/markets/:id", async (req) => ({ market: await marketDetail(db, await user(req), req.params.id) }));
+
+  app.get("/api/matchday", async (req) => ({ markets: await matchdayMarkets(db, await user(req), now()) }));
+
+  app.get("/api/me/bets", async (req) => ({ markets: await myBets(db, await user(req)) }));
+
+  /** Best callers by profit: everyone, or one circle's (members only); this week or all time. */
+  app.get<{ Querystring: { circleId?: string; period?: string } }>("/api/leaderboard", async (req) => {
+    const u = await user(req);
+    const circleId = req.query.circleId;
+    if (circleId && !(await isMember(db, u.id, circleId))) throw new HttpError(403, "You're not in this circle.");
+    const since = req.query.period === "week" ? new Date(now().getTime() - 7 * 86_400_000) : undefined;
+    return { rows: await leaderboard(db, { circleId, since }) };
+  });
 
   app.get("/api/me/balance", async (req) => ({ balance: (await chain.balanceOf((await user(req)).accountAddress)).toString() }));
 

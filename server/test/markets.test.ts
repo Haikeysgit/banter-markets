@@ -6,7 +6,8 @@ import { buildApp } from "../src/app.js";
 import { ContractCallError } from "../src/chain/errors.js";
 import { loadConfig } from "../src/config.js";
 import { createDb } from "../src/db/client.js";
-import { agentState, bets } from "../src/db/schema.js";
+import { eq } from "drizzle-orm";
+import { agentState, bets, markets as marketsTable } from "../src/db/schema.js";
 import { insertDraft } from "../src/markets/service.js";
 import type { MarketsChain } from "../src/markets/service.js";
 import { register, testChain } from "./helpers.js";
@@ -260,6 +261,29 @@ describe("markets", () => {
     expect(bet.json().error).toMatch(/\$400\.00 left today/);
     const ledger = (await h.app.inject({ method: "GET", url: "/api/ledger", headers: { cookie: h.tunde.cookie } })).json().rows;
     expect(ledger.find((r: any) => r.kind === "withdrawal")).toMatchObject({ amount: String(-600n * USD), tx: "transfer1-W1", detail: `To ${DEST.slice(0, 4)}…${DEST.slice(-4)}` });
+  });
+
+  it("matchday_leaderboard_and_my_bets_endpoints", async () => {
+    h = await harness();
+    await post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    const me = (await h.app.inject({ method: "GET", url: "/api/me", headers: { cookie: h.tunde.cookie } })).json().user;
+    // A public Matchday market, and Tunde's bets on both.
+    const pub = await insertDraft(h.db, { circleId: null, creatorId: null, question: "Will Arsenal beat Chelsea?", kind: "team_win", subject: { fixture: { key: "arsenal|chelsea|2026-12-22", league: "eng.1", providerIds: {}, kickoffUtc: "2026-12-22T17:30:00Z" }, spec: { kind: "team_win", teamKey: "arsenal" } }, ruleText: "r", sourceMode: "dual", closeAt: new Date("2026-12-22T17:30:00Z"), liquidity: 5_000n * USD, p0Bps: 5000 });
+    await h.db.update(marketsTable).set({ status: "open" }).where(eq(marketsTable.id, pub.id));
+    await h.db.insert(bets).values([
+      { marketId: h.draft.id, userId: me.id, side: "yes", amount: 10n * USD, shares: 19n * USD, yesBpsAfter: 5200, txHash: "c1" },
+      { marketId: pub.id, userId: me.id, side: "no", amount: 5n * USD, shares: 9n * USD, yesBpsAfter: 4900, txHash: "c2" },
+    ]);
+    const get = (url: string, cookie = h!.tunde.cookie) => h!.app.inject({ method: "GET", url, headers: { cookie } });
+    const md = (await get("/api/matchday")).json().markets;
+    expect(md.map((m: any) => m.id)).toEqual([pub.id]); // public only, never a circle's market
+    expect(md[0].match).toEqual({ home: "Arsenal", away: "Chelsea", league: "Premier League" });
+    const mine = (await get("/api/me/bets")).json().markets;
+    expect(mine.map((m: any) => m.id).sort()).toEqual([h.draft.id, pub.id].sort());
+    expect((await get(`/api/leaderboard?circleId=${h.circle.id}`)).statusCode).toBe(200);
+    const stranger = await register(h.app, "stranger", addr());
+    expect((await get(`/api/leaderboard?circleId=${h.circle.id}`, stranger.cookie)).statusCode).toBe(403);
+    expect((await get("/api/leaderboard?period=week")).json()).toEqual({ rows: [] }); // nothing settled yet
   });
 
   it("prepare_rejects_amount_above_user_limit", async () => {

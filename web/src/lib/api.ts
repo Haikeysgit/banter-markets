@@ -77,6 +77,7 @@ export type MarketCard = {
   liquidity: string;
   p0Bps: number;
   createdTx: string | null;
+  match?: { home: string; away: string; league: string };
   yesBps: number;
   pot: string;
   whoIsIn: { handle: string; side: "yes" | "no"; amount: string }[];
@@ -89,3 +90,5 @@ export type LedgerRow = { kind: "bet" | "payout" | "refund" | "faucet" | "withdr
 
 export type Quote = { shares: string; payout: string; yesBps: number; noBps: number };
 export type Prepared = { authEntries: string[]; invocation: string; quotedShares: string; minShares: string; expirationLedger: number; warning?: string };
+
+export type CallerRow = { userId: string; handle: string; calls: number; correct: number; pnl: string };

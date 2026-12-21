@@ -3,7 +3,7 @@
 import { QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 
-import { ApiError, api, type CircleSummary, type Config, type FxView, type LedgerRow, type MarketCard, type Me, type Member, type Message } from "./api";
+import { ApiError, api, type CallerRow, type CircleSummary, type Config, type FxView, type LedgerRow, type MarketCard, type Me, type Member, type Message } from "./api";
 import { LiveStream, type LiveEvent } from "./sse";
 
 export const queryClient = new QueryClient({
@@ -27,6 +27,9 @@ export const keys = {
   market: (id: string) => ["market", id] as const,
   members: (id: string) => ["members", id] as const,
   ledger: ["ledger"] as const,
+  matchday: ["matchday"] as const,
+  myBets: ["my-bets"] as const,
+  board: (circleId: string, period: string) => ["board", circleId, period] as const,
 };
 
 /** The signed-in user, or null when signed out (never an error screen for that). */
@@ -53,6 +56,14 @@ export const useMembers = (id: string) => useQuery({ queryKey: keys.members(id),
 export const useCircleMarkets = (id: string) =>
   useQuery({ queryKey: keys.markets(id), queryFn: async () => (await api<{ markets: MarketCard[] }>(`/circles/${id}/markets`)).markets });
 export const useLedger = () => useQuery({ queryKey: keys.ledger, queryFn: async () => (await api<{ rows: LedgerRow[] }>("/ledger")).rows });
+
+export const useMatchday = () => useQuery({ queryKey: keys.matchday, queryFn: async () => (await api<{ markets: MarketCard[] }>("/matchday")).markets });
+export const useMyBets = () => useQuery({ queryKey: keys.myBets, queryFn: async () => (await api<{ markets: MarketCard[] }>("/me/bets")).markets });
+export const useBoard = (circleId: string, period: "week" | "all") =>
+  useQuery({
+    queryKey: keys.board(circleId, period),
+    queryFn: async () => (await api<{ rows: CallerRow[] }>(`/leaderboard?period=${period}${circleId ? `&circleId=${circleId}` : ""}`)).rows,
+  });
 
 /** Oldest first, for the chat. */
 export const useMessages = (id: string) =>
@@ -94,6 +105,9 @@ export function LiveProvider({ children, enabled }: { children: ReactNode; enabl
     if (["market", "bet", "odds", "resolved"].includes(e.type)) {
       if (circleId) qc.invalidateQueries({ queryKey: keys.markets(circleId) });
       qc.invalidateQueries({ queryKey: ["market"] });
+      qc.invalidateQueries({ queryKey: keys.matchday });
+      qc.invalidateQueries({ queryKey: keys.myBets });
+      if (e.type === "resolved") qc.invalidateQueries({ queryKey: ["board"] });
       qc.invalidateQueries({ queryKey: keys.circles });
       if (e.type !== "odds") {
         qc.invalidateQueries({ queryKey: keys.balance });

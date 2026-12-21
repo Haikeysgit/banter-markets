@@ -93,6 +93,20 @@ export const localTime = (iso: string) =>
 
 // ---------- market card ----------
 
+/** The full settlement rule, folded behind a small link (owner, 2026-12-21: cards stay clean). */
+export function Rules({ text, label = "Rules" }: { text: string; label?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="rules-link" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Hide rules" : label}
+        <Icon name="chev" size={12} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+      </button>
+      {open && <div className="rule">{text}</div>}
+    </>
+  );
+}
+
 const STATUS: Record<Card["status"], string | undefined> = {
   draft: undefined,
   open: undefined,
@@ -127,7 +141,9 @@ export function MarketCard({ m, onBet, pays }: { m: Card; onBet?: (side: "yes" |
           <div className="mk-q" style={{ marginTop: 2 }}>
             {m.question}
           </div>
-          <div className="mk-sub">Closes {localTime(m.closeAt)}</div>
+          <div className="mk-sub">
+            {m.match ? `${m.match.home} v ${m.match.away} · ` : ""}Closes {localTime(m.closeAt)}
+          </div>
         </div>
         <div className="chance">
           <b>{percent(m.yesBps)}</b>
@@ -139,7 +155,7 @@ export function MarketCard({ m, onBet, pays }: { m: Card; onBet?: (side: "yes" |
           <span className="tag single">Single source</span>
         </div>
       )}
-      <div className="rule">{m.ruleText}</div>
+      <Rules text={m.ruleText} />
       {status && <p className="mk-status">{status}</p>}
       {open && onBet && (
         <div className="yn">
@@ -185,7 +201,7 @@ export function DraftCard({ m, onCreate, onSkip, busy }: { m: Card; onCreate: ()
           <span className="tag single">Single source</span>
         </div>
       )}
-      <div className="rule">{m.ruleText}</div>
+      <Rules text={m.ruleText} />
       <div className="mk-sub" style={{ marginTop: 8 }}>
         Opening chance {percent(m.p0Bps)}.
       </div>

@@ -10,15 +10,20 @@ import { Circles } from "./screens/Circles";
 import { Home } from "./screens/Home";
 import { Join } from "./screens/Join";
 import { Landing } from "./screens/Landing";
+import { Leaderboard } from "./screens/Leaderboard";
 import { Ledger } from "./screens/Ledger";
+import { Matchday } from "./screens/Matchday";
 import { Profile } from "./screens/Profile";
 import { Start } from "./screens/Start";
 
-const NAV: { to: string; label: string; rail: string; icon: IconName }[] = [
-  { to: "/home", label: "Home", rail: "Home", icon: "home" },
-  { to: "/circles", label: "Circles", rail: "Circles", icon: "chat" },
-  { to: "/ledger", label: "Ledger", rail: "Ledger", icon: "list" },
-  { to: "/profile", label: "Profile", rail: "Profile", icon: "user" },
+/** Phone tabs (five) and laptop rail; the ledger lives on the rail and behind the balance card. */
+const NAV: { to: string; label: string; rail: string; icon: IconName; tab: boolean }[] = [
+  { to: "/home", label: "Home", rail: "Home", icon: "home", tab: true },
+  { to: "/circles", label: "Circles", rail: "Circles", icon: "chat", tab: true },
+  { to: "/matchday", label: "Matchday", rail: "Matchday", icon: "ball", tab: true },
+  { to: "/leaderboard", label: "Ranks", rail: "Leaderboard", icon: "trophy", tab: true },
+  { to: "/ledger", label: "Ledger", rail: "Ledger", icon: "list", tab: false },
+  { to: "/profile", label: "Profile", rail: "Profile", icon: "user", tab: true },
 ];
 
 /** Signed-in screens; signed-out visitors go to the landing page, then back here after signing in. */
@@ -85,7 +90,7 @@ function Shell({ children }: { children: ReactNode }) {
       <SidePanel />
       {!inChat && (
         <nav className="tabs" aria-label="Main">
-          {NAV.map((n) => (
+          {NAV.filter((n) => n.tab).map((n) => (
             <NavLink key={n.to} to={n.to} className={({ isActive }) => (isActive ? "on" : "")}>
               <Icon name={n.icon} />
               {n.label}
@@ -115,6 +120,8 @@ function Routed() {
         <Route path="/circles" element={p(<Circles />)} />
         <Route path="/c/:id" element={p(<Chat />)} />
         <Route path="/ledger" element={p(<Ledger />)} />
+        <Route path="/matchday" element={p(<Matchday />)} />
+        <Route path="/leaderboard" element={p(<Leaderboard />)} />
         <Route path="/profile" element={p(<Profile />)} />
         <Route
           path="*"

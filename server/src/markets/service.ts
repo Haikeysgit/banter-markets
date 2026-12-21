@@ -1,6 +1,6 @@
 // Markets: drafts become live on-chain markets; bets are checked, prepared for signing and
 // submitted with sponsored fees. Bet rows themselves are written only by the indexer.
-import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 
 import { HttpError } from "../accounts/service.js";
@@ -10,6 +10,8 @@ import { isMember } from "../circles/service.js";
 import type { Db } from "../db/client.js";
 import { agentState, betSubmissions, bets, faucetGrants, markets, payouts, users, withdrawals } from "../db/schema.js";
 import { RISKY_BET } from "../agent/persona.js";
+import { leagueFor } from "../football/leagues.js";
+import { teamName } from "../football/names.js";
 import type { Hub } from "../stream/hub.js";
 
 export type Side = "yes" | "no";
@@ -157,8 +159,12 @@ async function card(db: Db, m: Market, viewerId: string) {
     const mine = rows.filter((r) => r.userId === viewerId && r.side === s);
     return { paidIn: mine.reduce((t, r) => t + r.amount, 0n).toString(), payout: mine.reduce((t, r) => t + r.shares, 0n).toString() };
   };
+  const fx = (m.subject as { fixture?: { key?: string; league?: string } })?.fixture;
+  const [homeKey, awayKey] = fx?.key?.split("|") ?? [];
   return {
     ...view(m),
+    // Which match, for Matchday groups and card sub-lines.
+    match: homeKey && awayKey ? { home: teamName(homeKey), away: teamName(awayKey), league: leagueFor(fx?.league ?? "")?.name ?? "" } : undefined,
     yesBps: rows.length ? rows[rows.length - 1].yesBpsAfter : m.p0Bps,
     pot: pot.toString(),
     whoIsIn: whoIsIn.map((w) => ({ handle: w.handle, side: w.side, amount: w.amount.toString() })),
@@ -179,6 +185,26 @@ export async function marketDetail(db: Db, user: User, id: string) {
   const m = await loadMarket(db, id);
   await requireAccess(db, user, m);
   return card(db, m, user.id);
+}
+
+/** Public Matchday markets: open ones first, then those settled in the last day. */
+export async function matchdayMarkets(db: Db, user: User, now: Date) {
+  const since = new Date(now.getTime() - DAY_MS);
+  const ms = await db
+    .select()
+    .from(markets)
+    .where(and(isNull(markets.circleId), sql`${markets.status} <> 'draft'`, sql`(${markets.status} = 'open' or ${markets.closeAt} >= ${since})`))
+    .orderBy(markets.closeAt)
+    .limit(60);
+  return Promise.all(ms.map((m) => card(db, m, user.id)));
+}
+
+/** Every market the user has a position in, newest first. */
+export async function myBets(db: Db, user: User) {
+  const ids = (await db.selectDistinct({ id: bets.marketId }).from(bets).where(eq(bets.userId, user.id))).map((r) => r.id);
+  if (!ids.length) return [];
+  const ms = await db.select().from(markets).where(inArray(markets.id, ids)).orderBy(desc(markets.closeAt));
+  return Promise.all(ms.map((m) => card(db, m, user.id)));
 }
 
 /** What the user can still bet today under their daily limit. */

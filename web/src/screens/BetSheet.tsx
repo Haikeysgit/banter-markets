@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { HIDDEN, Naira, Sheet, TxLink, localTime, useBalanceHidden } from "../components";
+import { HIDDEN, Naira, Rules, Sheet, TxLink, localTime, useBalanceHidden } from "../components";
 import { Icon } from "../icons";
 import { ApiError, api, type MarketCard, type Prepared, type Quote } from "../lib/api";
 import { keys, useBalance, useConfig, useMe } from "../lib/data";
@@ -155,7 +155,7 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
           <p className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
             {payout !== undefined && !problem ? `At least ${formatUsd((payout * 95n) / 100n)}, or we ask you first.` : ""}
           </p>
-          <div className="rule">{m.ruleText}</div>
+          <Rules text={m.ruleText} label="How it settles" />
           <div className="facts">
             <div>
               <span>Chance now</span>
