@@ -23,6 +23,7 @@ import { RateLimiter, liveFetch } from "./football/http.js";
 import { WATCH_EVERY_MS, watchFixtures } from "./resolver/fixtureWatch.js";
 import { Resolver, type ResolverDeps } from "./resolver/worker.js";
 import { BanterAI } from "./agent/behaviors.js";
+import { FxWorker } from "./fx/worker.js";
 import { llmFromEnv } from "./agent/llm.js";
 import { buildPlayerDirectory, type PlayerCandidate } from "./football/entityIndex.js";
 
@@ -101,6 +102,9 @@ await app.listen({ port: config.port, host: "0.0.0.0" });
 // First boot reads from a day back; afterwards the stored cursor takes over.
 const startLedger = Number(process.env.INDEXER_START_LEDGER) || (await rpc.getLatestLedger()).sequence - 17_280;
 new Indexer({ db, hub, rpc, contractId: deployment.markets, startLedger, log: (m, e) => console.error(m, e) }).start();
+
+// Naira estimate from the street rate, every 30 minutes.
+new FxWorker({ db, hub, now: () => new Date() }).start();
 
 // BanterAI's nudges and result announcements.
 setInterval(() => void banterAI.tick().catch((e) => console.error("BanterAI pass failed", e)), 60_000);

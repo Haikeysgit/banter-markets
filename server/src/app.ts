@@ -8,6 +8,7 @@ import type { Db } from "./db/client.js";
 import { circleRoutes } from "./circles/routes.js";
 import { Hub } from "./stream/hub.js";
 import { streamRoutes } from "./stream/routes.js";
+import { fxRoutes } from "./fx/routes.js";
 import { marketRoutes } from "./markets/routes.js";
 import type { MarketsChain } from "./markets/service.js";
 
@@ -35,6 +36,7 @@ export function buildApp(deps: AppDeps) {
     accountRoutes(scope, { db: deps.db, chain: deps.chain, now, secureCookies: deps.config.env === "production" });
     circleRoutes(scope, { db: deps.db, hub, now, agent: deps.agent });
     streamRoutes(scope, { db: deps.db, hub, now });
+    fxRoutes(scope, { db: deps.db, now });
     if (deps.markets) marketRoutes(scope, { db: deps.db, chain: deps.markets, hub, now });
   });
   return app;
