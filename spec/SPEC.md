@@ -196,6 +196,19 @@ Extra time and penalty shootouts never count. Rule text is shown on every card.
 | Minutes played | yes | n/a | FPL (single) | not offered |
 | First scorer, goal before minute N, half-time result | yes | yes | ESPN key events (single) | ESPN (single) |
 
+**Covered leagues (2026-27 season)** (server/src/football/leagues.ts, the single source of truth, also stated in the README):
+
+| League | Sources |
+|---|---|
+| Premier League | ESPN + Fantasy Premier League (two sources for goals, own goals, scoreline, cards, starts, saves) |
+| La Liga | ESPN only |
+| Serie A | ESPN only |
+| Bundesliga | ESPN only |
+| Ligue 1 | ESPN only |
+| Champions League | ESPN only |
+
+Any other league is refused with a clear message. The Nigerian league is not offered: ESPN has no current-season data for it. A later option is football-data.org's free tier as a second score source outside the Premier League; it needs a free API key from the owner.
+
 A stat that no source carries for that league is refused with a settleable alternative. Single-source markets are labelled before anyone bets and settle at full time plus 2 hours (D16).
 
 Settlement: after full time the resolver queries two independent free providers. Same answer from both: resolve and pay. Disagreement or missing data: retry every 15 min. No agreement by kickoff + 72 h: void and refund. When only one free source carries a stat, the market card states "single source" at creation and settlement waits 2 h after full time for stat corrections. Evidence (provider names, fetched JSON hashes, timestamps) is hashed into `evidence_hash`.
