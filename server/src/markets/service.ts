@@ -163,11 +163,14 @@ export async function card(db: Db, m: Market, viewerId: string) {
     return { paidIn: mine.reduce((t, r) => t + r.amount, 0n).toString(), payout: mine.reduce((t, r) => t + r.shares, 0n).toString() };
   };
   const fx = (m.subject as { fixture?: { key?: string; league?: string } })?.fixture;
+  const ss = (m.subject as { season?: { league?: string; label?: string } })?.season;
   const [homeKey, awayKey] = fx?.key?.split("|") ?? [];
   return {
     ...view(m),
     // Which match, for Matchday groups and card sub-lines.
     match: homeKey && awayKey ? { home: teamName(homeKey), away: teamName(awayKey), league: leagueFor(fx?.league ?? "")?.name ?? "" } : undefined,
+    // Season-long markets: which competition and season, for the card sub-line.
+    season: ss?.league ? { league: leagueFor(ss.league)?.name ?? "", label: ss.label ?? "" } : undefined,
     yesBps: rows.length ? rows[rows.length - 1].yesBpsAfter : m.p0Bps,
     pot: pot.toString(),
     whoIsIn: whoIsIn.map((w) => ({ handle: w.handle, side: w.side, amount: w.amount.toString() })),

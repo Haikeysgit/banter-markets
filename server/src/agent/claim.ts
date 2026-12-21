@@ -7,7 +7,7 @@ export const TEAM_STATS = ["corners", "shots", "shots_on_target", "fouls", "offs
 
 export const ClaimSchema = z
   .object({
-    kind: z.enum(["team_win", "draw", "scoreline", "total_goals", "both_teams_score", "clean_sheet", "team_stat", "half_time", "player_stat", "player_starts", "first_scorer", "goal_before"]),
+    kind: z.enum(["team_win", "draw", "scoreline", "total_goals", "both_teams_score", "clean_sheet", "team_stat", "half_time", "player_stat", "player_starts", "first_scorer", "goal_before", "season"]),
     /** Names as typed ("Saka", "Man City"); checked later. */
     player: z.string().min(1).max(60).optional(),
     team: z.string().min(1).max(60).optional(),
@@ -23,6 +23,10 @@ export const ClaimSchema = z
     /** half_time: "team" means `team` leads at the break. */
     result: z.enum(["team", "draw"]).optional(),
     minute: z.number().int().min(1).max(90).optional(),
+    /** season: what happens by the end of the season; "above" needs `opponent`. */
+    outcome: z.enum(["champion", "top4", "relegated", "above"]).optional(),
+    /** season: the competition as typed ("Premier League", "Champions League", "the league"). */
+    competition: z.string().min(1).max(40).optional(),
     /** "today", "tomorrow", a weekday ("saturday") or a date (YYYY-MM-DD), in the user's time zone. */
     when: z.string().max(20).optional(),
   })

@@ -1,9 +1,27 @@
+import { useState } from "react";
 import { Link } from "react-router";
+
+import { tryDemo } from "../lib/wallet";
 
 import { Icon } from "../icons";
 import { Logo } from "../components";
 
 export function Landing() {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const demo = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const circleId = await tryDemo();
+      // A full load into the circle: signing up flips "/" to the signed-in redirect, which
+      // would otherwise win the race and land on /home.
+      window.location.assign(`/c/${circleId}`);
+    } catch (e) {
+      setErr((e as Error).message || "The demo didn't start. Try again.");
+      setBusy(false);
+    }
+  };
   return (
     <section className="screen on" data-screen="landing">
       <div className="land">
@@ -25,14 +43,18 @@ export function Landing() {
               result pays the winners automatically.
             </p>
             <div className="cta">
-              <Link className="btn primary" to="/start">
-                Get started
+              <button className="btn primary" type="button" onClick={demo} disabled={busy}>
+                {busy ? "Setting up your demo…" : "Try the demo"}
                 <Icon name="send" />
-              </Link>
-              <Link className="btn ghost" to="/start?mode=signin">
-                Log in
+              </button>
+              <Link className="btn ghost" to="/start">
+                Get started
               </Link>
             </div>
+            {err && <p className="err" role="alert">{err}</p>}
+            <p className="muted" style={{ fontSize: 13, marginTop: 10 }}>
+              The demo needs nothing from you: a demo wallet, $1,000 of test dollars and a circle of friends with live markets. Takes about ten seconds.
+            </p>
           </div>
           <div className="how">
             <figure className="photo">

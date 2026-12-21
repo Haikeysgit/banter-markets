@@ -12,6 +12,7 @@
 import type { SourceId, Stat } from "../football/leagues.js";
 import { matchPlayer, normalize } from "../football/names.js";
 import type { Fixture, MatchEvent, MatchStats, PlayerStat, TeamStat } from "../football/types.js";
+import type { SeasonSpec } from "../season/model.js";
 
 export type Outcome = "yes" | "no" | "void" | "unknown";
 export type Op = "gte" | "eq" | "lte";
@@ -44,11 +45,19 @@ export type MarketSpec =
   /** A goal by either team before this minute of the match clock (stoppage counts at 45 or 90). */
   | { kind: "goal_before"; minute: number };
 
-/** What a market row stores in `subject`: which match, and the claim about it. */
-export type MarketSubject = {
+/** A market on one match: which match, and the claim about it. */
+export type MatchSubject = {
   fixture: { key: string; league: string; providerIds: Partial<Record<SourceId, string>>; kickoffUtc: string };
   spec: MarketSpec;
 };
+
+/** A season-long market (season/model.ts): which competition and season, and the claim. */
+export type SeasonSubject = { season: { league: string; year: number; label: string }; spec: SeasonSpec };
+
+/** What a market row stores in `subject`. */
+export type MarketSubject = MatchSubject | SeasonSubject;
+
+export const isSeasonSubject = (s: MarketSubject): s is SeasonSubject => "season" in s;
 
 /** The stat a claim settles on, which decides its sources (leagues.ts `sourcesFor`). */
 export function statFor(spec: MarketSpec): Stat {

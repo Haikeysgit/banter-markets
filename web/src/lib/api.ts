@@ -80,6 +80,8 @@ export type MarketCard = {
   p0Bps: number;
   createdTx: string | null;
   match?: { home: string; away: string; league: string };
+  /** Season-long markets: "Premier League", "2026-27". */
+  season?: { league: string; label: string };
   yesBps: number;
   pot: string;
   whoIsIn: { handle: string; side: "yes" | "no"; amount: string }[];

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { converse, endConversation, type AgentDeps } from "../src/agent/converse.js";
 import { createDb } from "../src/db/client.js";
 import { circles, markets, users } from "../src/db/schema.js";
-import type { MarketSubject } from "../src/resolver/rules.js";
+import type { MatchSubject } from "../src/resolver/rules.js";
 import { NOW, TZ, draftDeps } from "./agentFixtures.js";
 
 const MIN = 60_000;
@@ -27,7 +27,7 @@ async function setup() {
   const say = (text: string, who = ada.id) => converse(deps, { circleId: circle.id, userId: who, userTz: TZ }, text);
   const market = async (id: string) => {
     const [m] = await db.select().from(markets).where(eq(markets.id, id));
-    return { ...m, subject: m.subject as MarketSubject };
+    return { ...m, subject: m.subject as MatchSubject };
   };
   return { db, ada, tunde, circle, clock, deps, say, market };
 }

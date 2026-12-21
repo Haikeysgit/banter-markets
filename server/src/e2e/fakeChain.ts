@@ -3,12 +3,12 @@
 // announced the way the indexer does it. Never used by the real server.
 import { Address, StrKey, nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { createHash } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { Chain } from "../accounts/service.js";
 import type { SignerInput } from "../accounts/signers.js";
 import type { Db } from "../db/client.js";
-import { bets, markets, users } from "../db/schema.js";
+import { bets, markets, payouts, users } from "../db/schema.js";
 import type { MarketsChain, Side } from "../markets/service.js";
 import type { Hub } from "../stream/hub.js";
 
@@ -147,5 +147,41 @@ export class FakeChain implements MarketsChain {
 
   async balanceOf(address: string) {
     return this.balances.get(address) ?? 0n;
+  }
+
+  /** Resolve, pay out and move close, as the contract does, recorded the way the indexer would. */
+  resolverChain() {
+    const outcomes = new Map<string, "yes" | "no" | "void">();
+    return {
+      resolve: async (id: Buffer, outcome: "yes" | "no" | "void") => {
+        const key = Buffer.from(id).toString("hex");
+        if (outcomes.has(key)) throw new Error("HostError: Error(Contract, #12)");
+        outcomes.set(key, outcome);
+        const hash = this.nextHash();
+        const [m] = await this.db.select().from(markets).where(eq(markets.onchainId, Buffer.from(id)));
+        if (m) {
+          const status = outcome === "void" ? "void" : (`resolved_${outcome}` as const);
+          await this.db.update(markets).set({ status, resolvedTx: hash }).where(eq(markets.id, m.id));
+          this.hub.publish(m.circleId ? `circle:${m.circleId}` : "global", { type: "resolved", data: { marketId: m.id, outcome, txHash: hash } });
+        }
+        return hash;
+      },
+      payout: async (id: Buffer, addresses: string[]) => {
+        const outcome = outcomes.get(Buffer.from(id).toString("hex"));
+        if (!outcome) throw new Error("HostError: Error(Contract, #14)");
+        const [m] = await this.db.select().from(markets).where(eq(markets.onchainId, Buffer.from(id)));
+        const hash = this.nextHash();
+        for (const a of addresses) {
+          const [u] = await this.db.select().from(users).where(eq(users.accountAddress, a));
+          if (!u || !m) continue;
+          const mine = await this.db.select().from(bets).where(and(eq(bets.marketId, m.id), eq(bets.userId, u.id)));
+          const amount = mine.reduce((t, b) => t + (outcome === "void" ? b.amount : b.side === outcome ? b.shares : 0n), 0n);
+          this.balances.set(a, (this.balances.get(a) ?? 0n) + amount);
+          await this.db.insert(payouts).values({ eventId: `${hash}:${a}`, marketId: m.id, userId: u.id, address: a, amount, txHash: hash }).onConflictDoNothing();
+        }
+        return hash;
+      },
+      setClose: async () => this.nextHash(),
+    };
   }
 }

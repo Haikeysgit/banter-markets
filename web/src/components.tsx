@@ -87,6 +87,7 @@ export function TxLink({ href, label = "View on Stellar Expert" }: { href: strin
 export function closesIn(closeAt: string, now = Date.now()): string {
   const ms = Date.parse(closeAt) - now;
   if (ms <= 0) return "Closed";
+  if (ms < 120_000) return `${Math.ceil(ms / 1000)}s`;
   const h = Math.floor(ms / 3_600_000);
   if (h >= 24) return `${Math.floor(h / 24)}d ${h % 24}h`;
   if (h >= 1) return `${h}h ${Math.floor((ms % 3_600_000) / 60_000)}m`;
@@ -124,6 +125,14 @@ const STATUS: Record<Card["status"], string | undefined> = {
 /** "You: NO $10.00 · pays $26.32", for each side the viewer holds. */
 export function MyPosition({ m }: { m: Card }) {
   const [hidden] = useBalanceHidden();
+  const settled = m.status === "resolved_yes" ? "yes" : m.status === "resolved_no" ? "no" : m.status === "void" ? "void" : null;
+  if (settled) {
+    const staked = BigInt(m.mine.yes.paidIn) + BigInt(m.mine.no.paidIn);
+    if (staked === 0n) return null;
+    const got = settled === "void" ? staked : BigInt(m.mine[settled].payout);
+    const line = settled === "void" ? `Refunded ${formatUsd(got)}.` : got > 0n ? `You called it: paid ${formatUsd(got)}.` : "Not this time.";
+    return <p className={`mine${got > staked ? " won" : ""}`}>{hidden ? HIDDEN : line}</p>;
+  }
   const parts = (["yes", "no"] as const)
     .filter((s) => BigInt(m.mine[s].paidIn) > 0n)
     .map((s) => (
@@ -135,8 +144,19 @@ export function MyPosition({ m }: { m: Card }) {
   return <p className="mine">You: {parts.reduce<ReactNode[]>((acc, p, i) => (i ? [...acc, " · ", p] : [p]), [])}</p>;
 }
 
+/** Re-render every second while a market is about to close (replay countdowns). */
+function useTicking(closeAt: string) {
+  const [, setT] = useState(0);
+  useEffect(() => {
+    if (Date.parse(closeAt) - Date.now() > 130_000) return;
+    const id = setInterval(() => setT((x) => x + 1), 1000);
+    return () => clearInterval(id);
+  }, [closeAt]);
+}
+
 /** The full market card in chat. "$10 pays $X" uses the live quote when one is passed in. */
 export function MarketCard({ m, onBet, pays }: { m: Card; onBet?: (side: "yes" | "no") => void; pays?: { yes?: bigint; no?: bigint } }) {
+  useTicking(m.closeAt);
   const open = m.status === "open" && Date.parse(m.closeAt) > Date.now();
   const status = STATUS[m.status] ?? (!open ? "Betting closed" : undefined);
   return (
@@ -147,7 +167,7 @@ export function MarketCard({ m, onBet, pays }: { m: Card; onBet?: (side: "yes" |
             {m.question}
           </div>
           <div className="mk-sub">
-            {m.match ? `${m.match.home} v ${m.match.away} · ` : ""}Closes {localTime(m.closeAt)}
+            {m.match ? `${m.match.home} v ${m.match.away} · ` : m.season ? `${m.season.league} ${m.season.label} · ` : ""}Closes {localTime(m.closeAt)}
           </div>
         </div>
         <div className="chance">

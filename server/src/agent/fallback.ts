@@ -6,6 +6,8 @@ import { OPINION as OPINION_REPLY } from "./persona.js";
 const NAME = "([A-Za-zÀ-ÿ'.\\- ]{2,40}?)";
 const WILL = "(?:will |to |go |gon |gonna |shall )?";
 const WHEN = "(?:\\s+(today|tonight|tomorrow|this weekend|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:mon|tues|wednes|thurs|fri|satur|sun)day))?";
+const COMPETITION = "premier league|epl|prem|la liga|laliga|serie a|bundesliga|ligue 1|ligue un|champions league|ucl|league|title";
+const THIS_SEASON = "(?:\\s+this\\s+(?:season|year))?";
 const VS = "\\s+(?:vs\\.?|v\\.?|versus|against)\\s+";
 
 const OPINION = /\b(best|better than|worse than|worst|overrated|underrated|goat|greatest|the truth|deserves?|world class|finished|washed)\b/i;
@@ -58,6 +60,23 @@ const RULES: Rule[] = [
   {
     re: new RegExp(`^${NAME}\\s+(?:scores|${WILL}score)${WHEN}$`, "i"),
     build: (m) => withWhen({ kind: "player_stat", player: tidy(m[1]), stat: "goals", op: "gte", n: 1 }, when(m[2])),
+  },
+  // Season-long: <team> wins <competition> / finishes top four / goes down / finishes above <team>.
+  {
+    re: new RegExp(`^${NAME}\\s+${WILL}(?:win|lift|take)\\s+(?:the\\s+)?(${COMPETITION})(?:\\s+title)?${THIS_SEASON}$`, "i"),
+    build: (m) => ({ kind: "season", team: tidy(m[1]), outcome: "champion", competition: tidy(m[2]) }),
+  },
+  {
+    re: new RegExp(`^${NAME}\\s+${WILL}(?:finish|make|get|be)\\s+(?:in\\s+)?(?:the\\s+)?top\\s+(?:4|four)${THIS_SEASON}$`, "i"),
+    build: (m) => ({ kind: "season", team: tidy(m[1]), outcome: "top4" }),
+  },
+  {
+    re: new RegExp(`^${NAME}\\s+${WILL}(?:get\\s+|be\\s+)?(?:relegated|go\\s+down)${THIS_SEASON}$`, "i"),
+    build: (m) => ({ kind: "season", team: tidy(m[1]), outcome: "relegated" }),
+  },
+  {
+    re: new RegExp(`^${NAME}\\s+${WILL}finish\\s+(?:above|ahead of|over)\\s+${NAME}${THIS_SEASON}$`, "i"),
+    build: (m) => ({ kind: "season", team: tidy(m[1]), outcome: "above", opponent: tidy(m[2]) }),
   },
   // <team> (will) beat / win against <team>
   {

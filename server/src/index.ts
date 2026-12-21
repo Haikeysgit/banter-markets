@@ -20,6 +20,8 @@ import { HttpError } from "./accounts/service.js";
 import { loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
 import { EspnProvider } from "./football/espn.js";
+import { livePrice } from "./pricing/sources.js";
+import { EspnSeason } from "./season/espnSeason.js";
 import { FplProvider } from "./football/fpl.js";
 import { RateLimiter, liveFetch } from "./football/http.js";
 import { WATCH_EVERY_MS, watchFixtures } from "./resolver/fixtureWatch.js";
@@ -27,6 +29,9 @@ import { Resolver, type ResolverDeps } from "./resolver/worker.js";
 import { BanterAI } from "./agent/behaviors.js";
 import { FxWorker } from "./fx/worker.js";
 import { runMatchday } from "./markets/matchday.js";
+import { DemoBettors } from "./demo/bettors.js";
+import { settleDueReplays } from "./demo/replay.js";
+import type { DemoDeps } from "./demo/seed.js";
 import { llmFromEnv } from "./agent/llm.js";
 import { buildPlayerDirectory, type PlayerCandidate } from "./football/entityIndex.js";
 
@@ -51,7 +56,9 @@ const ctx: onchain.ChainCtx = {
 };
 // Football data, shared by BanterAI and the resolver. At most one request a second per source:
 // these are free, unofficial APIs.
-const espn = new EspnProvider(liveFetch(new RateLimiter(4, 8)));
+// One rate limit for everything we ask ESPN.
+const espnFetch = liveFetch(new RateLimiter(4, 8));
+const espn = new EspnProvider(espnFetch);
 const fpl = new FplProvider(liveFetch(new RateLimiter(1, 5)));
 
 // Every player the data knows, built in the background at start and every 6 hours, so BanterAI
@@ -70,6 +77,11 @@ setInterval(() => void rebuildDirectory(), 6 * 3_600_000);
 const players = async () => directory ?? (await building!);
 
 // Keep the next week's fixtures warm so drafting a market doesn't wait on dozens of requests.
+// Opening odds the way a bookmaker sets them: match lines, a goals model, player scoring rates,
+// then recent form (pricing/opening.ts). Never a flat 50%.
+const price = livePrice(espn, fpl);
+// League tables and Champions League results, for season-long markets.
+const season = new EspnSeason(espnFetch);
 const warmFixtures = () => espn.getFixtures(new Date(), new Date(Date.now() + 7 * 86_400_000)).catch((e) => console.error("fixture warm-up failed", e));
 void warmFixtures();
 setInterval(() => void warmFixtures(), 10 * 60_000);
@@ -82,13 +94,44 @@ const odds = {
 const banterAI = new BanterAI({
   db,
   hub,
-  draft: { espn, fpl, players },
+  draft: { espn, fpl, players, price, season },
   llm: llmFromEnv(process.env),
   chain: odds,
   now: () => new Date(),
 });
 
+// The judge demo kit: seeded circle, demo friends who bet while someone watches, historical replay.
+const demo: DemoDeps = {
+  db,
+  hub,
+  chain: {
+    createMarket: (m) => onchain.createMarketOnChain(ctx, m),
+    quote: odds.quote,
+    priceBps: odds.priceBps,
+    prepareBuy: (p) => onchain.prepareBuy(ctx, p),
+    submitBuy: (auth, inv, caller) => onchain.submitBuy(ctx, auth, inv, caller),
+    balanceOf: async () => 0n,
+  },
+  accounts: {
+    createWallet: async (signer) => (await deployWallet(keys.sponsor, walletSigner(signer))).address,
+    mintTestUsd: async (to, amount) => (await invokeAs(keys.issuer, deployment.usdc, "mint", [new Address(to).toScVal(), nativeToScVal(amount, { type: "i128" })])).hash,
+  },
+  resolver: {
+    resolve: (id, outcome, hash) => onchain.resolveOnChain(ctx, id, outcome, hash),
+    payout: (id, list) => onchain.payoutOnChain(ctx, id, list),
+    setClose: (id, ts) => onchain.setCloseOnChain(ctx, id, ts),
+  },
+  houseAddress: deployment.house,
+  draft: { espn, fpl, players, price, season },
+  replayDir: fileURLToPath(new URL("../../fixtures/replay", import.meta.url)),
+  seed: keys.sponsor.secret(),
+  now: () => new Date(),
+};
+new DemoBettors(demo).start();
+setInterval(() => void settleDueReplays(demo).catch((e) => console.error("replay settle failed", e)), 5_000);
+
 const app = buildApp({
+  demo,
   db,
   config,
   hub,
@@ -138,7 +181,7 @@ const matchday = () =>
     db,
     hub,
     chain: { createMarket: (m) => onchain.createMarketOnChain(ctx, m) },
-    draft: { espn, fpl, players },
+    draft: { espn, fpl, players, price, season },
     topScorer: async (teamKey) => {
       const squad = (await fpl.squads()).filter((p) => p.teamKey === teamKey && p.seasonGoals > 0);
       return squad.sort((a, b) => b.seasonGoals - a.seasonGoals)[0]?.name;
@@ -160,6 +203,7 @@ const resolverDeps: ResolverDeps = {
     setClose: (id, ts) => onchain.setCloseOnChain(ctx, id, ts),
   },
   providers: { espn, fpl },
+  season,
   houseAddress: deployment.house, // the address the contract pays the house at
   now: () => new Date(),
 };

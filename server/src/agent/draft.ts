@@ -6,9 +6,9 @@ import { LEAGUES, leagueFor, sourcesFor } from "../football/leagues.js";
 import { findTeams, matchPlayer, normalize, teamName } from "../football/names.js";
 import type { Fixture, FootballProvider } from "../football/types.js";
 import type { MarketDraft } from "../markets/service.js";
-import { statFor, type MarketSpec, type MarketSubject, type Op, type PlayerRef, type PlayerStatName, type TeamStatName } from "../resolver/rules.js";
+import { statFor, type MarketSpec, type MatchSubject, type Op, type PlayerRef, type PlayerStatName, type TeamStatName } from "../resolver/rules.js";
 import { PLAYER_STATS, TEAM_STATS, type ParsedClaim } from "./claim.js";
-import { openingOdds } from "./odds.js";
+import { draftSeason, type SeasonDeps } from "./seasonDraft.js";
 
 const DAY = 86_400_000;
 /** Starting pot: 1,000 test USD for circle markets, 5,000 for Matchday (owner, 2026-12-18). */
@@ -22,8 +22,10 @@ export type DraftDeps = {
   fpl?: FootballProvider;
   /** Every player the data knows around a date. */
   players: (around: Date) => Promise<PlayerCandidate[]>;
-  /** How the same claim went in the subject's recent matches, newest first (for opening odds). */
-  history?: (spec: MarketSpec, teamKey: string, before: Date) => Promise<("yes" | "no")[]>;
+  /** League tables and Champions League status, for season-long markets (agent/seasonDraft.ts). */
+  season?: SeasonDeps;
+  /** Opening price in basis points (pricing/opening.ts). Without it a market opens at 50%. */
+  price?: (spec: MarketSpec, f: Fixture) => Promise<number>;
 };
 
 export type DraftCtx = { userTz: string; nowUtc: Date; circleId: string | null; creatorId: string | null; matchday?: boolean };
@@ -136,6 +138,8 @@ const words = (op: Op, n: number, stat: string) => `${op === "gte" ? "at least" 
 function buildSpec(claim: ParsedClaim, f: Fixture, teamKey: string | undefined, player: PlayerRef | undefined): MarketSpec | { refuse: string } {
   const op = (claim.op ?? "gte") as Op;
   switch (claim.kind) {
+    case "season":
+      return { refuse: "That's a season-long claim." }; // drafted by seasonDraft.ts, never here
     case "team_win":
     case "clean_sheet":
       return { kind: claim.kind, teamKey: teamKey! };
@@ -223,6 +227,8 @@ function describe(spec: MarketSpec, f: Fixture): { question: string; rule: strin
 const SOURCE_NAME = { espn: "ESPN", fpl: "Fantasy Premier League" } as const;
 
 export async function draftMarket(claim: ParsedClaim, ctx: DraftCtx, deps: DraftDeps): Promise<DraftOutcome> {
+  // "Arsenal will win the league" is about the season, never Arsenal's next match.
+  if (claim.kind === "season") return draftSeason(claim, ctx, deps.season, ctx.matchday ? MATCHDAY_LIQUIDITY : CIRCLE_LIQUIDITY);
   const now = ctx.nowUtc;
   const day = targetDay(claim.when, now, ctx.userTz);
   const from = day ? new Date(Math.max(now.getTime(), Date.parse(`${day}T00:00:00Z`) - DAY)) : now;
@@ -278,7 +284,7 @@ export async function draftMarket(claim: ParsedClaim, ctx: DraftCtx, deps: Draft
   const sources = sourcesFor(league.id, statFor(spec));
   if (!sources.length) return { refuse: `Our ${league.name} data doesn't carry that stat, so I can't settle it. Try goals, cards or the result.` };
 
-  const providerIds: MarketSubject["fixture"]["providerIds"] = { espn: f.providerIds.espn };
+  const providerIds: MatchSubject["fixture"]["providerIds"] = { espn: f.providerIds.espn };
   if (sources.includes("fpl")) {
     const twin = deps.fpl && (await deps.fpl.getFixtures(new Date(f.kickoffUtc.getTime() - DAY), new Date(f.kickoffUtc.getTime() + DAY))).find((x) => x.key === f.key);
     if (!twin) return { refuse: `I couldn't confirm ${f.home.name} v ${f.away.name} with our second source yet. Try again in a bit.` };
@@ -290,15 +296,15 @@ export async function draftMarket(claim: ParsedClaim, ctx: DraftCtx, deps: Draft
   const ruleText = `${rule} Extra time and penalty shootouts don't count. Match: ${f.home.name} v ${f.away.name}, ${localKickoff(f.kickoffUtc, ctx.userTz)}. Void if the match is postponed or abandoned. Settled by ${settledBy}.`;
 
   let p0Bps = 5000;
-  if (deps.history && spec.kind !== "scoreline") {
+  if (deps.price) {
     try {
-      p0Bps = openingOdds(await deps.history(spec, teamKey!, f.kickoffUtc));
+      p0Bps = await deps.price(spec, f);
     } catch {
-      p0Bps = 5000; // odds are a starting point; missing history never blocks a market
+      p0Bps = 5000; // odds are a starting point; a pricing failure never blocks a market
     }
   }
 
-  const subject: MarketSubject = { fixture: { key: f.key, league: f.league, providerIds, kickoffUtc: f.kickoffUtc.toISOString() }, spec };
+  const subject: MatchSubject = { fixture: { key: f.key, league: f.league, providerIds, kickoffUtc: f.kickoffUtc.toISOString() }, spec };
   return {
     draft: {
       circleId: ctx.circleId,

@@ -73,7 +73,9 @@ export function Chat() {
         <button type="button" onClick={() => setInfo(true)} style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 0, textAlign: "left" }} aria-label="Group info">
           <CircleCrest name={circle?.name ?? "··"} size={38} />
           <div className="grow">
-            <h1>{circle?.name ?? "Circle"}</h1>
+            <h1>
+              {circle?.name ?? "Circle"} {circle?.isDemo && <span className="tag demo">Demo</span>}
+            </h1>
             <p>
               {members.data?.length ?? circle?.members ?? 0} {(members.data?.length ?? circle?.members) === 1 ? "member" : "members"}
               {live > 0 ? ` · ${live} live ${live === 1 ? "market" : "markets"}` : ""}
@@ -115,6 +117,7 @@ export function Chat() {
         <div ref={bottom} />
       </div>
 
+      {circle?.isDemo && <ReplayBar />}
       <Composer
         circleId={id}
         memberHandles={(members.data ?? []).map((m) => m.handle).filter((h) => h !== me.data?.user.handle)}
@@ -164,6 +167,31 @@ function Line({ msg, myId, market, onBet, onChanged }: { msg: Message; myId?: st
         <b>{msg.author?.handle}</b>
         {msg.body}
       </div>
+    </div>
+  );
+}
+
+/** Demo circle only: settle a real past match in about a minute (labeled historical replay). */
+function ReplayBar() {
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      await api("/demo/replay", { body: {} });
+      toast("Replay is live: bet in the next 45 seconds");
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "Couldn't start a replay. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="replay-bar">
+      <button className="btn ghost" type="button" onClick={run} disabled={busy}>
+        <Icon name="clock" />
+        {busy ? "Opening a replay…" : "Replay a finished match"}
+      </button>
+      <span className="muted">See a market settle and pay out in about a minute.</span>
     </div>
   );
 }

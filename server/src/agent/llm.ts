@@ -20,7 +20,7 @@ Read ONE chat message and reply with JSON only.
 If the message is a claim that football match data can settle, reply
 {"type":"claim","claim":{...},"edit":false}
 Claim fields (leave out anything not said):
-- kind: one of team_win, draw, scoreline, total_goals, both_teams_score, clean_sheet, team_stat, half_time, player_stat, player_starts, first_scorer, goal_before
+- kind: one of team_win, draw, scoreline, total_goals, both_teams_score, clean_sheet, team_stat, half_time, player_stat, player_starts, first_scorer, goal_before, season
 - player: player name as written ("Saka")
 - team: the team the claim is about ("Man City"); for player claims, the player's team only if the message says it
 - opponent: the other team, if named
@@ -31,6 +31,8 @@ Claim fields (leave out anything not said):
 - result: for half_time, "team" (team leads at the break) or "draw"
 - minute: for goal_before, the minute ("goal before 10 minutes" is 10)
 - when: "today", "tomorrow", a weekday like "saturday", or YYYY-MM-DD; leave out if not said
+- outcome: for season, one of "champion" (wins the league or the Champions League), "top4", "relegated", "above" (finishes above opponent)
+- competition: for season, the competition as written ("Premier League", "La Liga", "Champions League", "the league")
 Rules: a number with no "exactly" means at least that many ("Saka scores 2", "5 saves" are op gte);
 "over N goals" means more than N ("over 2.5" is gte 3, "over 3" is gte 4); "under N" means fewer than N ("under 2.5" is lte 2, "under 3" is lte 2);
 "brace" is goals gte 2, "hat-trick" is goals gte 3;
@@ -39,13 +41,15 @@ Rules: a number with no "exactly" means at least that many ("Saka scores 2", "5 
 a keeper "keeps a clean sheet" is clean_sheet with player set to the keeper;
 "to score" alone is goals gte 1; "booked"/"carded"/"collect yellow" is stat booked gte 1; "keep a clean sheet" is clean_sheet;
 "both teams to score"/"BTTS"/"GG" is both_teams_score; "win" with no opponent is team_win without opponent;
+season is for the whole season, never one match: "Arsenal will win the league", "PSG win the Champions League", "Chelsea finish top four", "United go down", "Arsenal finish above Spurs";
+winning a competition or a title is always season, not team_win;
 Pidgin: "go" means will ("Saka go score"), "dey" can mean is, "no go" means will not.
 A claim that something will NOT happen ("Saka no go score") is the same market: give the positive claim.
 
 If the message edits the current claim given below ("make it 2+", "Chelsea, not Arsenal", "second half"),
 reply with the whole updated claim and "edit":true.
 If it is a football claim but the match or player is unclear, reply {"type":"clarify","message":"<one short question>"}.
-If it is an opinion or something match data can't settle ("Saka is the best", "Arsenal will win the league"), reply
+If it is an opinion or something match data can't settle ("Saka is the best", "Arsenal are the biggest club"), reply
 {"type":"refuse","message":"<one short playful line suggesting a claim the data can settle>"}.
 Otherwise (chat, questions, jokes) reply {"type":"none"}.`;
 

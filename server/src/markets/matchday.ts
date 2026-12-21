@@ -9,7 +9,7 @@ import { draftMarket, type DraftDeps } from "../agent/draft.js";
 import type { Db } from "../db/client.js";
 import { markets } from "../db/schema.js";
 import { canonicalJson } from "../resolver/evidence.js";
-import type { MarketSubject } from "../resolver/rules.js";
+import type { MarketSubject, MatchSubject } from "../resolver/rules.js";
 import type { Hub } from "../stream/hub.js";
 import { insertDraft, view, type MarketsChain } from "./service.js";
 
@@ -53,7 +53,7 @@ export async function runMatchday(d: MatchdayDeps): Promise<number> {
       const out = await draftMarket(claim, { userTz: "UTC", nowUtc: now, circleId: null, creatorId: null, matchday: true }, d.draft);
       if (!("draft" in out)) continue; // e.g. a player the data can't place: skip, never guess
       const spec = (out.draft.subject as MarketSubject).spec;
-      if ((out.draft.subject as MarketSubject).fixture.key !== f.key || have.has(canonicalJson(spec))) continue;
+      if ((out.draft.subject as MatchSubject).fixture.key !== f.key || have.has(canonicalJson(spec))) continue;
       const m = await insertDraft(d.db, out.draft);
       try {
         const tx = await d.chain.createMarket({ onchainId: m.onchainId, closeTs: Math.floor(m.closeAt.getTime() / 1000), liquidity: m.liquidity, p0Bps: m.p0Bps, metaHash: m.metaHash });

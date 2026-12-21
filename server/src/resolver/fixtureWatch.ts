@@ -8,7 +8,7 @@ import { and, eq, gt, isNull } from "drizzle-orm";
 import { markets } from "../db/schema.js";
 import type { SourceId } from "../football/leagues.js";
 import { canonicalJson, evidenceFor, sha256Hex } from "./evidence.js";
-import type { MarketSubject } from "./rules.js";
+import { isSeasonSubject, type MarketSubject, type MatchSubject } from "./rules.js";
 import { recordResolution, type ResolverDeps } from "./worker.js";
 
 export const WATCH_EVERY_MS = 10 * 60_000;
@@ -24,7 +24,8 @@ export async function watchFixtures(d: ResolverDeps) {
     .where(and(eq(markets.status, "open"), isNull(markets.evidence), gt(markets.closeAt, now)));
 
   for (const m of open) {
-    const subject = m.subject as MarketSubject;
+    if (isSeasonSubject(m.subject as MarketSubject)) continue; // season markets have no one kickoff
+    const subject = m.subject as MatchSubject;
     // ESPN covers every league; FPL only the Premier League.
     const source: SourceId = subject.fixture.providerIds.espn ? "espn" : "fpl";
     const provider = d.providers[source];
@@ -66,7 +67,7 @@ export async function watchFixtures(d: ResolverDeps) {
         continue;
       }
     }
-    const moved: MarketSubject = { ...subject, fixture: { ...subject.fixture, kickoffUtc: f.kickoffUtc.toISOString() } };
+    const moved: MatchSubject = { ...subject, fixture: { ...subject.fixture, kickoffUtc: f.kickoffUtc.toISOString() } };
     await d.db
       .update(markets)
       .set({ subject: moved, ...(earlier ? { closeAt: new Date(secs(kickoff) * 1000) } : {}) })

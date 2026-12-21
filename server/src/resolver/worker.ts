@@ -16,7 +16,8 @@ import { betSubmissions, bets, markets, payouts, users } from "../db/schema.js";
 import { sourcesFor, type SourceId } from "../football/leagues.js";
 import type { FootballProvider } from "../football/types.js";
 import { canonicalJson, evidenceFor, sha256Hex, type Evidence, type Reading } from "./evidence.js";
-import { settle, statFor, type MarketSubject } from "./rules.js";
+import { checkSeasonMarket, type SeasonResolverSource } from "../season/resolve.js";
+import { isSeasonSubject, settle, statFor, type MarketSubject, type MatchSubject } from "./rules.js";
 
 const MIN = 60_000;
 export const FIRST_CHECK_MS = 105 * MIN;
@@ -37,6 +38,8 @@ export type ResolverDeps = {
   chain: ResolverChain;
   providers: Partial<Record<SourceId, FootballProvider>>;
   houseAddress: string;
+  /** League tables and Champions League results, for season-long markets. */
+  season?: SeasonResolverSource;
   now: () => Date;
   log?: (msg: string, err?: unknown) => void;
 };
@@ -73,7 +76,7 @@ export async function recordResolution(d: ResolverDeps, m: Market, ev: Evidence)
   return true;
 }
 
-async function read(d: ResolverDeps, subject: MarketSubject, source: SourceId): Promise<Reading> {
+async function read(d: ResolverDeps, subject: MatchSubject, source: SourceId): Promise<Reading> {
   const provider = d.providers[source];
   const providerId = subject.fixture.providerIds[source];
   if (!provider || !providerId) return { source, providerId: providerId ?? "", outcome: "unknown", responseSha256: "" };
@@ -90,7 +93,8 @@ async function read(d: ResolverDeps, subject: MarketSubject, source: SourceId): 
 
 /** Try to settle one market now. Returns quietly when it isn't time yet. */
 async function resolveOne(d: ResolverDeps, m: Market, now: Date) {
-  const subject = m.subject as MarketSubject;
+  if (isSeasonSubject(m.subject as MarketSubject)) return; // settled by checkSeasonMarket
+  const subject = m.subject as MatchSubject;
   const kickoff = Date.parse(subject.fixture.kickoffUtc);
   const sources = sourcesFor(subject.fixture.league, statFor(subject.spec));
   const t = now.getTime();
@@ -129,7 +133,7 @@ async function holders(d: ResolverDeps, marketId: string): Promise<string[]> {
   return [...new Set([...indexed, ...submitted].map((r) => r.a).sort()), d.houseAddress].filter((a, i, all) => all.indexOf(a) === i);
 }
 
-async function payOne(d: ResolverDeps, m: Market, now: Date) {
+export async function payOne(d: ResolverDeps, m: Market, now: Date) {
   const paid = new Set((await d.db.select({ a: payouts.address }).from(payouts).where(eq(payouts.marketId, m.id))).map((r) => r.a));
   const todo = (await holders(d, m.id)).filter((a) => !paid.has(a));
   for (let i = 0; i < todo.length; i += BATCH) {
@@ -160,6 +164,17 @@ export class Resolver {
         .from(markets)
         .where(and(inArray(markets.status, ["open", "closed"]), isNull(markets.evidence), lte(markets.closeAt, now)));
       for (const m of due) await resolveOne(this.d, m, now);
+
+      // Season-long markets are checked while still open too: a clinched title settles early.
+      const season = this.d.season;
+      if (season) {
+        const open = await this.d.db
+          .select()
+          .from(markets)
+          .where(and(eq(markets.kind, "season"), inArray(markets.status, ["open", "closed"]), isNull(markets.evidence)));
+        const sd = { db: this.d.db, season, setClose: (id: Buffer, ts: number) => this.d.chain.setClose(id, ts), record: (m: Market, ev: Evidence) => recordResolution(this.d, m, ev), log: logOf(this.d) };
+        for (const m of open) await checkSeasonMarket(sd, m, now);
+      }
 
       const settled = await this.d.db
         .select()

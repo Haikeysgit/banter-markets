@@ -77,3 +77,10 @@ export async function signBet(prepared: Prepared, intent: BetIntent, signer: Wal
   const entries = checkBetEntries(prepared.authEntries, intent);
   return signEntries(entries, intent.account, signer, prepared.expirationLedger);
 }
+
+/** "Try the demo": a demo wallet with a guest handle, straight into the seeded demo circle. */
+export async function tryDemo(): Promise<string> {
+  const handle = `guest_${Math.random().toString(36).slice(2, 8)}`;
+  await signUp(handle, "demo");
+  return (await api<{ circleId: string }>("/demo/start", { body: {} })).circleId;
+}

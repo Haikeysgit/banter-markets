@@ -1,0 +1,120 @@
+import { eq, inArray } from "drizzle-orm";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { createDb } from "../src/db/client.js";
+import { bets, circleMembers, circles, markets, messages, users } from "../src/db/schema.js";
+import { DemoBettors } from "../src/demo/bettors.js";
+import { settleDueReplays, startReplay } from "../src/demo/replay.js";
+import { DEMO_FRIENDS, joinDemo, type DemoDeps } from "../src/demo/seed.js";
+import { FakeChain } from "../src/e2e/fakeChain.js";
+import { e2eFootball } from "../src/e2e/fixtures.js";
+import { Hub } from "../src/stream/hub.js";
+
+const USD = 10_000_000n;
+
+let close: (() => Promise<void>) | undefined;
+afterEach(async () => {
+  await close?.();
+  close = undefined;
+});
+
+async function setup() {
+  const made = await createDb({ memory: true });
+  close = made.close;
+  const db = made.db;
+  const hub = new Hub();
+  const chain = new FakeChain(db, hub);
+  const clock = { now: new Date() };
+  const deps: DemoDeps = {
+    db,
+    hub,
+    chain,
+    accounts: chain.accounts(),
+    resolver: chain.resolverChain(),
+    houseAddress: "GBE3MF3N3HYENPEAEBRYK3DXUQUAV6WIMSW6EQZNQWVZ64W6GV6U435D",
+    draft: e2eFootball(clock.now),
+    replayDir: "../fixtures/replay",
+    seed: "test-seed",
+    now: () => clock.now,
+  };
+  const [judge] = await db.insert(users).values({ handle: "judge", accountAddress: "CJUDGE", signerKind: "demo" }).returning();
+  return { db, hub, chain, clock, deps, judge };
+}
+
+describe("judge demo kit", () => {
+  it("demo_users_and_circles_are_labeled_demo", async () => {
+    const t = await setup();
+    const { circleId } = await joinDemo(t.deps, t.judge);
+    const [c] = await t.db.select().from(circles).where(eq(circles.id, circleId));
+    expect(c.isDemo).toBe(true);
+    const friends = await t.db.select().from(users).where(inArray(users.handle, DEMO_FRIENDS.map((f) => f.handle)));
+    expect(friends).toHaveLength(5);
+    expect(friends.every((f) => f.isDemo)).toBe(true);
+    // The judge is a member, but not a demo friend.
+    const members = await t.db.select().from(circleMembers).where(eq(circleMembers.circleId, circleId));
+    expect(members.map((m) => m.userId)).toContain(t.judge.id);
+    expect((await t.db.select().from(users).where(eq(users.id, t.judge.id)))[0].isDemo).toBe(false);
+    // A circle with life in it: chat history and three live markets.
+    expect((await t.db.select().from(messages).where(eq(messages.circleId, circleId))).length).toBeGreaterThanOrEqual(4);
+    const open = await t.db.select().from(markets).where(eq(markets.circleId, circleId));
+    expect(open.filter((m) => m.status === "open")).toHaveLength(3);
+    // Each demo friend has test dollars to bet with.
+    for (const f of friends) expect(await t.chain.balanceOf(f.accountAddress)).toBeGreaterThan(0n);
+    // A second judge joins the same circle: nothing seeded twice.
+    const [other] = await t.db.insert(users).values({ handle: "judge2", accountAddress: "CJUDGE2", signerKind: "demo" }).returning();
+    expect((await joinDemo(t.deps, other)).circleId).toBe(circleId);
+    expect((await t.db.select().from(markets).where(eq(markets.circleId, circleId))).filter((m) => m.status === "open")).toHaveLength(3);
+  });
+
+  it("demo_bettors_stop_when_no_session", async () => {
+    const t = await setup();
+    const { circleId } = await joinDemo(t.deps, t.judge);
+    const bettors = new DemoBettors(t.deps);
+    const friendBets = async () => {
+      const ids = (await t.db.select({ id: users.id }).from(users).where(eq(users.isDemo, true))).map((u) => u.id);
+      return t.db.select().from(bets).where(inArray(bets.userId, ids));
+    };
+    // Nobody watching: the friends stay quiet.
+    await bettors.tick();
+    expect(await friendBets()).toHaveLength(0);
+    // A judge on the page: a few meaningful bets, spaced out (owner, 2026-12-21).
+    const sub = t.hub.subscribe([`circle:${circleId}`], undefined, () => {});
+    for (let i = 0; i < 12; i++) {
+      t.clock.now = new Date(t.clock.now.getTime() + 60_000);
+      await bettors.tick();
+    }
+    const placed = await friendBets();
+    expect(placed.length).toBeGreaterThan(0);
+    for (const b of placed) expect(b.amount >= 100n * USD && b.amount <= 400n * USD).toBe(true);
+    const perMarket = new Map<string, number>();
+    for (const b of placed) perMarket.set(b.marketId, (perMarket.get(b.marketId) ?? 0) + 1);
+    for (const n of perMarket.values()) expect(n).toBeLessThanOrEqual(3);
+    // The judge leaves: no more bets.
+    sub.unsubscribe();
+    const before = placed.length;
+    t.clock.now = new Date(t.clock.now.getTime() + 600_000);
+    await bettors.tick();
+    expect(await friendBets()).toHaveLength(before);
+  });
+
+  it("replay_settles_from_the_recorded_match_and_pays_out", async () => {
+    const t = await setup();
+    const { circleId } = await joinDemo(t.deps, t.judge);
+    const { marketId } = await startReplay(t.deps, t.judge);
+    const [m] = await t.db.select().from(markets).where(eq(markets.id, marketId));
+    expect(m.circleId).toBe(circleId);
+    expect(m.status).toBe("open");
+    expect(m.question).toMatch(/^Historical replay:/);
+    expect(m.closeAt.getTime() - t.clock.now.getTime()).toBeLessThanOrEqual(60_000); // a short betting window
+    // One replay at a time per circle.
+    await expect(startReplay(t.deps, t.judge)).rejects.toThrow(/already running/);
+    // Before close nothing settles; after close it settles from the recorded data and pays out.
+    expect(await settleDueReplays(t.deps)).toBe(0);
+    t.clock.now = new Date(m.closeAt.getTime() + 1000);
+    expect(await settleDueReplays(t.deps)).toBe(1);
+    const [done] = await t.db.select().from(markets).where(eq(markets.id, marketId));
+    expect(done.evidence).toMatchObject({ outcome: expect.stringMatching(/^(yes|no)$/) });
+    expect(done.paidOutAt).not.toBeNull();
+    expect(["resolved_yes", "resolved_no"]).toContain(done.status); // the chain's resolved event, as the indexer records it
+  });
+});

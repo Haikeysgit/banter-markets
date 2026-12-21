@@ -151,7 +151,11 @@ export async function signForAccount(
   owner: Keypair,
   validLedgers = 60,
 ): Promise<xdr.SorobanAuthorizationEntry[]> {
-  const expiration = (await server.getLatestLedger()).sequence + validLedgers;
+  return signAt(entries, account, owner, (await server.getLatestLedger()).sequence + validLedgers);
+}
+
+/** Sign this account's entries with `owner` (rule 0 for every context), valid until `expiration`. */
+export function signAt(entries: xdr.SorobanAuthorizationEntry[], account: string, owner: Keypair, expiration: number): xdr.SorobanAuthorizationEntry[] {
   return entries.map((e) => {
     if (e.credentials.type === "sorobanCredentialsSourceAccount") return e;
     const who = Address.fromScAddress(addressCredentials(e.credentials).address).toString();

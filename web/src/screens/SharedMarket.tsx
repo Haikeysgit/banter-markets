@@ -65,6 +65,7 @@ export function SharedMarket() {
             <span className="stamp">{s.receipt.outcome === "void" ? "Voided, everyone refunded" : `Settled ${s.receipt.outcome.toUpperCase()}`}</span>
             <div className="big-q">{s.market.question}</div>
             {s.market.match && <p className="muted" style={{ fontSize: 13 }}>{`${s.market.match.home} v ${s.market.match.away} · ${s.market.match.league}`}</p>}
+            {!s.market.match && s.market.season && <p className="muted" style={{ fontSize: 13 }}>{`${s.market.season.league} ${s.market.season.label}`}</p>}
             {s.receipt.winners.length > 0 && <div className="h2" style={{ marginTop: 16 }}>Called it</div>}
             {s.receipt.winners.map((w) => (
               <div className="called" key={w.handle}>

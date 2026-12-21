@@ -1,6 +1,7 @@
 // ESPN's public site API (no key). Primary source for every league; the only one for non-EPL
 // leagues and for shots, corners, fouls, offsides and possession (docs/spikes/S2.md).
 import { normalize, slug, teamKey } from "./names.js";
+import { lineFromPickcenter, type MatchLine } from "../pricing/bookmaker.js";
 import type { FetchJson, Fixture, FixtureStatus, FootballProvider, Lineup, MatchEvent, MatchStats, PlayerStat, TeamStat } from "./types.js";
 
 const BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer";
@@ -19,6 +20,8 @@ function status(name: string): FixtureStatus {
 const ymd = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, "");
 const num = (v: unknown) => (v === undefined || v === null || v === "" ? null : Number(v));
 const EXTRA_TIME = /AET|PEN|EXTRA|SHOOTOUT/;
+/** Scoreboards give a score as text; team schedules give an object with a value. */
+const scoreOf = (c: any) => Number(typeof c.score === "object" && c.score !== null ? c.score.value : c.score);
 /** Key event type, from the live API's nested { text } shape. */
 const eventText = (k: any) => String(k.type?.text ?? "");
 
@@ -46,7 +49,7 @@ export class EspnProvider implements FootballProvider {
       kickoffUtc,
       status: st,
       // The listed score includes extra time; only getFixture can rebuild the 90-minute score.
-      score90: st === "finished" && !wentToExtraTime ? { home: Number(home.score), away: Number(away.score) } : undefined,
+      score90: st === "finished" && !wentToExtraTime ? { home: scoreOf(home), away: scoreOf(away) } : undefined,
       ...(wentToExtraTime ? { wentToExtraTime } : {}),
     };
   }
@@ -65,6 +68,34 @@ export class EspnProvider implements FootballProvider {
       }
     }
     return out;
+  }
+
+  /** The bookmaker line ESPN lists for a match (highest-priority provider with all three prices). */
+  async matchLine(providerId: string): Promise<MatchLine | undefined> {
+    const got = await this.summary(providerId);
+    const picks = [...(got?.s.pickcenter ?? [])].sort((a: any, b: any) => (a.provider?.priority ?? 99) - (b.provider?.priority ?? 99));
+    for (const p of picks) {
+      const line = lineFromPickcenter(p);
+      if (line) return line;
+    }
+    return undefined;
+  }
+
+  /**
+   * A team's finished matches before `before`, newest first, in every competition ESPN lists
+   * (league, cups, Europe). `providerId` is an upcoming match of theirs: it carries ESPN's team id.
+   */
+  async recentResults(providerId: string, teamKeyWanted: string, before: Date, limit: number): Promise<Fixture[]> {
+    const got = await this.summary(providerId);
+    const side = got?.s.header?.competitions?.[0]?.competitors?.find((c: any) => teamKey(c.team.displayName) === teamKeyWanted);
+    if (!side) return [];
+    const sched = await this.fetchJson(`${BASE}/all/teams/${side.team.id}/schedule`, { ttlMs: 3_600_000 });
+    return (sched?.events ?? [])
+      .filter((e: any) => e.competitions?.[0]?.status?.type?.completed && new Date(e.date) < before)
+      .map((e: any) => this.toFixture(e.league?.slug ?? got!.league, e))
+      .filter((f: Fixture) => f.status === "finished")
+      .sort((a: Fixture, b: Fixture) => b.kickoffUtc.getTime() - a.kickoffUtc.getTime())
+      .slice(0, limit);
   }
 
   private async summary(providerId: string) {

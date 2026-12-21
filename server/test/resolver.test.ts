@@ -10,7 +10,7 @@ import { replayFetch } from "../src/football/replayProvider.js";
 import type { Fixture, FootballProvider, MatchStats } from "../src/football/types.js";
 import { evidenceFor } from "../src/resolver/evidence.js";
 import { watchFixtures } from "../src/resolver/fixtureWatch.js";
-import type { MarketSpec, MarketSubject } from "../src/resolver/rules.js";
+import type { MarketSpec, MatchSubject as MarketSubject } from "../src/resolver/rules.js";
 import { Resolver, type ResolverChain } from "../src/resolver/worker.js";
 
 // Real recorded Premier League gameweeks 14 and 15 (20 matches), both sources.

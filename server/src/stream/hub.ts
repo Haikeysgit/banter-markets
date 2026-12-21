@@ -37,6 +37,13 @@ export class Hub {
     return out;
   }
 
+  /** How many connections are watching a channel right now (the demo friends bet only for an audience). */
+  watchers(channel: string): number {
+    let n = 0;
+    for (const l of this.listeners) if (l.channels.has(channel)) n++;
+    return n;
+  }
+
   /**
    * Start delivering live events on `channels`. Returns the events missed since `lastEventId`
    * (in publish order) and the channels that need a snapshot because the gap cannot be replayed.

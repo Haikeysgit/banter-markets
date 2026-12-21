@@ -7,7 +7,8 @@ import { LlmChain, llmFromEnv } from "../src/agent/llm.js";
 import { openingOdds } from "../src/agent/odds.js";
 import { parseClaim } from "../src/agent/parse.js";
 import type { ParsedClaim } from "../src/agent/claim.js";
-import type { MarketSubject } from "../src/resolver/rules.js";
+import type { MarketSpec, MatchSubject as MarketSubject } from "../src/resolver/rules.js";
+import type { Fixture } from "../src/football/types.js";
 import { NOW, TZ, draftDeps } from "./agentFixtures.js";
 import { replayingFetch } from "./llmReplay.js";
 import { matchesExpectation as matches } from "./phrasingMatch.js";
@@ -183,11 +184,19 @@ describe("opening odds", () => {
     expect(openingOdds(["yes", "yes", "yes", "no", "no", "yes", "no", "yes", "no", "yes"])).toBe(6000);
   });
 
-  it("draft_uses_recent_matches_when_available", async () => {
-    // Saka scored in 7 of the last 10: the market opens at 70% YES.
-    const history = async () => Array.from({ length: 10 }, (_, i) => (i < 7 ? "yes" : "no") as "yes" | "no");
-    const d = drafted(await draftMarket(claimOf("Saka will score"), ctx, draftDeps({ history })));
-    expect(d.p0Bps).toBe(7000);
+  it("draft_opens_at_the_price_for_this_claim_and_match", async () => {
+    const asked: string[] = [];
+    const price = async (spec: MarketSpec, f: Fixture) => (asked.push(`${spec.kind} ${f.key}`), 2850);
+    const d = drafted(await draftMarket({ kind: "scoreline", team: "Arsenal", opponent: "Everton", teamGoals: 2, opponentGoals: 0 }, ctx, draftDeps({ price })));
+    expect(asked).toEqual(["scoreline arsenal|everton|2026-12-22"]);
+    expect(d.p0Bps).toBe(2850);
+  });
+
+  it("draft_still_opens_when_pricing_fails", async () => {
+    const price = async () => {
+      throw new Error("ESPN down");
+    };
+    expect(drafted(await draftMarket(claimOf("Saka will score"), ctx, draftDeps({ price }))).p0Bps).toBe(5000);
   });
 });
 

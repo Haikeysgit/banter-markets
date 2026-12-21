@@ -496,3 +496,9 @@ button.link{color:var(--ink);font-weight:700;text-decoration:underline;text-unde
 .rules-link:hover{color:var(--ink)}
 .rules-link + .rule{margin-top:6px}
 .logo{display:block;border-radius:8px;box-shadow:0 2px 6px -2px rgba(18,18,20,.35)}
+.mine.won{color:var(--yes)}
+.replay-bar{position:fixed;bottom:150px;left:50%;transform:translateX(-50%);width:calc(100% - 28px);max-width:452px;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 10px;box-shadow:var(--e2);z-index:19}
+.replay-bar .btn{height:38px;padding:0 12px;font-size:13px;flex:none}
+.replay-bar .muted{font-size:12px}
+@media (min-width:1024px){.replay-bar{left:auto;transform:none;width:calc(min(100vw,1280px) - 588px);max-width:none;margin-left:14px}}
+.chat{padding-bottom:230px}

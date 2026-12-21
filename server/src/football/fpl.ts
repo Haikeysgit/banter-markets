@@ -1,7 +1,9 @@
 // Fantasy Premier League's public API (no key). Premier League only. Second source for goals,
 // own goals, cards, saves, starts and minutes; its assists follow fantasy rules, so assists stay
 // single-source (docs/spikes/S2.md).
-import { slug, teamKey } from "./names.js";
+import { matchPlayer, slug, teamKey } from "./names.js";
+import type { PlayerRates } from "../pricing/player.js";
+import type { PlayerRef } from "../resolver/rules.js";
 import type { FetchJson, Fixture, FootballProvider, Lineup, MatchStats, PlayerStat } from "./types.js";
 
 const BASE = "https://fantasy.premierleague.com/api";
@@ -79,6 +81,34 @@ export class FplProvider implements FootballProvider {
       out.push({ playerKey: `${team.key}:${slug(name)}`, name, shortName: e.web_name as string, teamKey: team.key, seasonGoals: Number(e.goals_scored ?? 0) });
     }
     return out;
+  }
+
+  /**
+   * A player's season so far for opening odds: goals or assists with FPL's expected figure, minutes,
+   * their team's finished matches, and the chance they play (FPL injury news).
+   */
+  async seasonRates(ref: PlayerRef, stat: "goals" | "assists"): Promise<PlayerRates | undefined> {
+    const boot = await this.bootstrap();
+    if (!boot) return undefined;
+    const team = boot.teams.find((t: any) => teamKey(t.name) === ref.teamKey);
+    if (!team) return undefined;
+    const squad = boot.elements.filter((e: any) => e.team === team.id);
+    const i = matchPlayer(squad.map((e: any) => ({ name: `${e.first_name} ${e.second_name}`, shortName: e.web_name })), ref);
+    if (i === undefined) return undefined;
+    const e = squad[i];
+    const fixtures = (await this.fetchJson(`${BASE}/fixtures/`, { ttlMs: 60 * 60 * 1000 })) ?? [];
+    const teamGames = fixtures.filter((f: any) => f.finished && (f.team_h === team.id || f.team_a === team.id)).length;
+    // No percentage means no news: fit unless FPL marks them injured, suspended or gone.
+    const availability = e.chance_of_playing_next_round !== null && e.chance_of_playing_next_round !== undefined
+      ? Number(e.chance_of_playing_next_round) / 100
+      : e.status === "a" || e.status === "d" ? 1 : 0;
+    return {
+      count: Number(stat === "goals" ? e.goals_scored : e.assists) || 0,
+      expected: Number(stat === "goals" ? e.expected_goals : e.expected_assists) || 0,
+      minutes: Number(e.minutes) || 0,
+      teamGames,
+      availability,
+    };
   }
 
   async getPlayerStats(providerId: string): Promise<PlayerStat[] | null> {

@@ -14,6 +14,8 @@ import { join } from "node:path";
 
 import { ChallengeStore } from "./accounts/signers.js";
 import { EXPLORER } from "./chain/network.js";
+import { demoRoutes } from "./demo/routes.js";
+import type { DemoDeps } from "./demo/seed.js";
 import { fxRoutes } from "./fx/routes.js";
 import { shareRoutes } from "./share/routes.js";
 import { marketRoutes } from "./markets/routes.js";
@@ -27,6 +29,8 @@ export type AppDeps = {
   config: Config;
   chain: Chain;
   markets?: MarketsChain;
+  /** The judge demo kit (seeded circle, demo friends, historical replay); off when not set. */
+  demo?: DemoDeps;
   /** Contract ids the browser checks every bet against before signing. */
   contracts?: { markets: string; token: string };
   now?: () => Date;
@@ -63,6 +67,7 @@ export function buildApp(deps: AppDeps) {
     circleRoutes(scope, { db: deps.db, hub, now, agent: deps.agent });
     streamRoutes(scope, { db: deps.db, hub, now });
     fxRoutes(scope, { db: deps.db, now });
+    if (deps.demo) demoRoutes(scope, deps.demo);
     shareRoutes(scope, { db: deps.db, now, origin: deps.config.webOrigin, webIndex: deps.config.webDist ? `${deps.config.webDist}/index.html` : undefined });
     if (deps.markets) marketRoutes(scope, { db: deps.db, chain: deps.markets, hub, now });
   });
