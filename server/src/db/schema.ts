@@ -1,0 +1,129 @@
+// Database schema. Money is bigint stroops (7 decimals); every timestamp is timestamptz.
+import {
+  bigint,
+  boolean,
+  customType,
+  integer,
+  jsonb,
+  numeric,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+const ts = (name: string) => timestamp(name, { withTimezone: true });
+
+/** $500 per bet and $1,000 per day (owner, 2026-12-18). Users may only lower these. */
+export const DEFAULT_PER_BET = 5_000_000_000n;
+export const DEFAULT_DAILY = 10_000_000_000n;
+
+export const signerKind = pgEnum("signer_kind", ["passkey", "demo"]);
+export const memberRole = pgEnum("member_role", ["owner", "member"]);
+export const messageKind = pgEnum("message_kind", ["text", "agent", "market_card", "system"]);
+export const sourceMode = pgEnum("source_mode", ["dual", "single"]);
+export const marketStatus = pgEnum("market_status", ["draft", "open", "closed", "resolved_yes", "resolved_no", "void"]);
+export const betSide = pgEnum("bet_side", ["yes", "no"]);
+
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  handle: text("handle").notNull().unique(),
+  displayName: text("display_name"),
+  accountAddress: text("account_address").notNull().unique(),
+  signerKind: signerKind("signer_kind").notNull(),
+  isDemo: boolean("is_demo").notNull().default(false),
+  perBetLimit: bigint("per_bet_limit", { mode: "bigint" }).notNull().default(sql`5000000000`),
+  dailyLimit: bigint("daily_limit", { mode: "bigint" }).notNull().default(sql`10000000000`),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const sessions = pgTable("sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: ts("expires_at").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const circles = pgTable("circles", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  inviteCode: text("invite_code").notNull().unique(),
+  ownerId: uuid("owner_id").notNull().references(() => users.id),
+  agentListens: boolean("agent_listens").notNull().default(true),
+  isDemo: boolean("is_demo").notNull().default(false),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const circleMembers = pgTable(
+  "circle_members",
+  {
+    circleId: uuid("circle_id").notNull().references(() => circles.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    role: memberRole("role").notNull().default("member"),
+    joinedAt: ts("joined_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.circleId, t.userId] })],
+);
+
+export const markets = pgTable("markets", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  onchainId: bytea("onchain_id").notNull().unique(),
+  circleId: uuid("circle_id").references(() => circles.id),
+  creatorId: uuid("creator_id").references(() => users.id),
+  question: text("question").notNull(),
+  kind: text("kind").notNull(),
+  subject: jsonb("subject").notNull(),
+  ruleText: text("rule_text").notNull(),
+  sourceMode: sourceMode("source_mode").notNull(),
+  closeAt: ts("close_at").notNull(),
+  status: marketStatus("status").notNull().default("draft"),
+  liquidity: bigint("liquidity", { mode: "bigint" }).notNull(),
+  p0Bps: integer("p0_bps").notNull(),
+  metaHash: bytea("meta_hash").notNull(),
+  evidence: jsonb("evidence"),
+  createdTx: text("created_tx"),
+  resolvedTx: text("resolved_tx"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const messages = pgTable("messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  circleId: uuid("circle_id").notNull().references(() => circles.id, { onDelete: "cascade" }),
+  authorId: uuid("author_id").references(() => users.id),
+  kind: messageKind("kind").notNull(),
+  body: text("body").notNull(),
+  marketId: uuid("market_id").references(() => markets.id),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+/** Written only by the chain indexer (eng review): one row per on-chain bet_placed event. */
+export const bets = pgTable("bets", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  marketId: uuid("market_id").notNull().references(() => markets.id),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  side: betSide("side").notNull(),
+  amount: bigint("amount", { mode: "bigint" }).notNull(),
+  shares: bigint("shares", { mode: "bigint" }).notNull(),
+  yesBpsAfter: integer("yes_bps_after").notNull(),
+  txHash: text("tx_hash").notNull().unique(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const fxRates = pgTable("fx_rates", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  source: text("source").notNull(),
+  ngnPerUsd: numeric("ngn_per_usd", { precision: 12, scale: 4 }).notNull(),
+  fetchedAt: ts("fetched_at").notNull(),
+});
+
+export const faucetGrants = pgTable("faucet_grants", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  amount: bigint("amount", { mode: "bigint" }).notNull(),
+  txHash: text("tx_hash"),
+  grantedAt: ts("granted_at").notNull(),
+});

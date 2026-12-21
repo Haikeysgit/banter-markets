@@ -1,0 +1,102 @@
+// Accounts, sessions, the daily test-dollar faucet and self-imposed limits.
+import { StrKey } from "@stellar/stellar-sdk";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
+
+import type { Db } from "../db/client.js";
+import { faucetGrants, sessions, users } from "../db/schema.js";
+
+export const FAUCET_AMOUNT = 1_000n * 10_000_000n; // $1,000 test USD
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SESSION_MS = 30 * DAY_MS;
+
+export class HttpError extends Error {
+  constructor(public status: number, message: string, public extra: Record<string, unknown> = {}) {
+    super(message);
+  }
+}
+
+export type Chain = { mintTestUsd(to: string, amount: bigint): Promise<string> };
+
+const HANDLE = /^[a-z0-9_]{3,20}$/;
+const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
+
+export async function registerUser(
+  db: Db,
+  input: { handle: string; accountAddress: string; signerKind: "passkey" | "demo"; isDemo?: boolean },
+  now: Date,
+) {
+  const handle = input.handle.trim().toLowerCase();
+  if (!HANDLE.test(handle)) throw new HttpError(400, "Handles are 3 to 20 letters, numbers or underscores.");
+  if (!StrKey.isValidContract(input.accountAddress)) throw new HttpError(400, "That is not a Stellar smart-account address.");
+  const taken = await db
+    .select({ handle: users.handle, address: users.accountAddress })
+    .from(users)
+    .where(sql`${users.handle} = ${handle} or ${users.accountAddress} = ${input.accountAddress}`);
+  if (taken.some((t) => t.handle === handle)) throw new HttpError(409, "That handle is taken.");
+  if (taken.length) throw new HttpError(409, "That account is already registered.");
+  const [user] = await db
+    .insert(users)
+    .values({ handle, displayName: input.handle.trim(), accountAddress: input.accountAddress, signerKind: input.signerKind, isDemo: input.isDemo ?? false })
+    .returning();
+  const token = randomBytes(32).toString("base64url");
+  await db.insert(sessions).values({ tokenHash: hashToken(token), userId: user.id, expiresAt: new Date(now.getTime() + SESSION_MS) });
+  return { user, token };
+}
+
+export async function userForToken(db: Db, token: string | undefined, now: Date) {
+  if (!token) return undefined;
+  const [row] = await db
+    .select({ user: users })
+    .from(sessions)
+    .innerJoin(users, eq(users.id, sessions.userId))
+    .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, now)));
+  return row?.user;
+}
+
+/**
+ * Grant $1,000 test USD if the user has had none in the last 24 hours. The grant row is written
+ * under a lock on the user before minting, so two simultaneous taps cannot both be paid.
+ */
+export async function grantFaucet(db: Db, chain: Chain, userId: string, now: Date) {
+  const grant = await db.transaction(async (tx) => {
+    const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+    if (!user) throw new HttpError(404, "No such user.");
+    const [last] = await tx.select().from(faucetGrants).where(eq(faucetGrants.userId, userId)).orderBy(desc(faucetGrants.grantedAt)).limit(1);
+    if (last && now.getTime() - last.grantedAt.getTime() < DAY_MS) {
+      throw new HttpError(429, "You already got today's free test dollars.", {
+        nextAt: new Date(last.grantedAt.getTime() + DAY_MS).toISOString(),
+      });
+    }
+    const [row] = await tx.insert(faucetGrants).values({ userId, amount: FAUCET_AMOUNT, grantedAt: now }).returning();
+    return { row, address: user.accountAddress };
+  });
+  try {
+    const hash = await chain.mintTestUsd(grant.address, FAUCET_AMOUNT);
+    await db.update(faucetGrants).set({ txHash: hash }).where(eq(faucetGrants.id, grant.row.id));
+    return { hash };
+  } catch (e) {
+    // Nothing was paid: release today's grant so the user can try again.
+    await db.delete(faucetGrants).where(eq(faucetGrants.id, grant.row.id));
+    throw new HttpError(502, "The test-dollar faucet is busy. Try again in a minute.");
+  }
+}
+
+const STROOPS = /^[1-9]\d{0,18}$/;
+
+/** Users may lower their limits, never raise them (spec, Accounts). Values are stroop strings. */
+export async function lowerLimits(db: Db, userId: string, input: { perBet?: string; daily?: string }) {
+  const [user] = await db.select().from(users).where(eq(users.id, userId));
+  if (!user) throw new HttpError(404, "No such user.");
+  const next = { perBet: user.perBetLimit, daily: user.dailyLimit };
+  for (const key of ["perBet", "daily"] as const) {
+    const v = input[key];
+    if (v === undefined) continue;
+    if (!STROOPS.test(v)) throw new HttpError(400, "Limits are whole amounts above zero.");
+    const n = BigInt(v);
+    if (n > next[key]) throw new HttpError(400, "Limits can only be lowered.");
+    next[key] = n;
+  }
+  await db.update(users).set({ perBetLimit: next.perBet, dailyLimit: next.daily }).where(eq(users.id, userId));
+  return { perBet: next.perBet.toString(), daily: next.daily.toString() };
+}

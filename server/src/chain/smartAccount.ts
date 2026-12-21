@@ -111,7 +111,7 @@ export function authDigest(account: string, signaturePayload: Buffer, ruleIds: n
     entry("context_rule_ids", xdr.ScVal.scvVec(ruleIds.map((id) => xdr.ScVal.scvU32(id)))),
     entry("signature_payload", xdr.ScVal.scvBytes(signaturePayload)),
   ]);
-  return hash(preimage.toXdr());
+  return Buffer.from(hash(preimage.toXdr()));
 }
 
 /**
@@ -130,7 +130,7 @@ export async function signForAccount(
     const who = Address.fromScAddress(addressCredentials(e.credentials).address).toString();
     if (who !== account) return e;
     const ruleIds = new Array(contextCount(e.rootInvocation)).fill(0);
-    const payload = hash(buildAuthorizationEntryPreimage(e, expiration, PASSPHRASE).toXdr());
+    const payload = Buffer.from(hash(buildAuthorizationEntryPreimage(e, expiration, PASSPHRASE).toXdr()));
     const sig = owner.sign(authDigest(account, payload, ruleIds));
     const authPayload = xdr.ScVal.scvMap([
       entry("context_rule_ids", xdr.ScVal.scvVec(ruleIds.map((id) => xdr.ScVal.scvU32(id)))),
