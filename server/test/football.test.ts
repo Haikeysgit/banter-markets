@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+
+import { EntityIndex, buildPlayerDirectory } from "../src/football/entityIndex.js";
+import { EspnProvider } from "../src/football/espn.js";
+import { FplProvider } from "../src/football/fpl.js";
+import { RateLimiter } from "../src/football/http.js";
+import { replayFetch } from "../src/football/replayProvider.js";
+
+// Real recorded matches (scripts/record-replay.ts): Premier League gameweeks 14-15, 2026-27.
+const fetchJson = replayFetch("../fixtures/replay");
+const espn = new EspnProvider(fetchJson, ["eng.1", "esp.1"]);
+const fpl = new FplProvider(fetchJson);
+const GW15 = [new Date("2026-12-12T00:00:00Z"), new Date("2026-12-14T23:59:59Z")] as const;
+
+describe("providers", () => {
+  it("providers_normalize_same_fixture_to_same_key", async () => {
+    const a = (await espn.getFixtures(...GW15)).filter((f) => f.league === "eng.1");
+    const b = await fpl.getFixtures(...GW15);
+    expect(a).toHaveLength(10);
+    expect(b).toHaveLength(10);
+    expect(new Set(a.map((f) => f.key))).toEqual(new Set(b.map((f) => f.key)));
+    const derby = a.find((f) => f.key.startsWith("arsenal|bournemouth|"))!;
+    expect(derby.status).toBe("finished");
+    expect(derby.score90).toEqual({ home: 4, away: 1 });
+    // ESPN says "MAN"/"MNC", FPL says "MUN"/"MCI": both become one canonical key.
+    expect(a.some((f) => f.key.includes("manchester-city"))).toBe(true);
+  });
+
+  it("replay_provider_serves_recorded_match", async () => {
+    const [fx] = (await espn.getFixtures(...GW15)).filter((f) => f.key.startsWith("arsenal|bournemouth|"));
+    const players = (await espn.getPlayerStats(fx.providerIds.espn))!;
+    const ode = players.find((p) => p.name === "Martin Ødegaard")!;
+    expect(ode).toMatchObject({ teamKey: "arsenal", goals: 2, penaltyGoals: 1, started: true, played: true });
+    expect(players.find((p) => p.name === "Kai Havertz")).toMatchObject({ goals: 1, penaltyGoals: 1 });
+    const stats = (await espn.getMatchStats(fx.providerIds.espn))!;
+    const ars = stats.teams.find((t) => t.teamKey === "arsenal")!;
+    expect(ars.goals).toBe(4);
+    expect(ars.corners).toBeGreaterThanOrEqual(0);
+    expect(stats.events!.filter((e) => e.type === "goal" || e.type === "penalty_goal")).toHaveLength(5);
+
+    const [ffx] = (await fpl.getFixtures(...GW15)).filter((f) => f.key === fx.key);
+    const fp = (await fpl.getPlayerStats(ffx.providerIds.fpl))!;
+    const fode = fp.find((p) => p.name.includes("Ødegaard"))!;
+    expect(fode).toMatchObject({ teamKey: "arsenal", goals: 2, played: true });
+    expect(fode.minutes).toBeGreaterThan(0);
+    expect(fode.shots).toBeNull(); // FPL doesn't carry shots: that stat is single source
+  });
+
+  it("player_who_never_came_on_is_not_played", async () => {
+    const [fx] = (await espn.getFixtures(...GW15)).filter((f) => f.key.startsWith("arsenal|bournemouth|"));
+    const unused = (await espn.getPlayerStats(fx.providerIds.espn))!.find((p) => !p.started && !p.played);
+    expect(unused).toBeDefined();
+    expect(unused!.goals).toBe(0);
+  });
+
+  it("la_liga_comes_from_espn_only", async () => {
+    const laliga = (await espn.getFixtures(new Date("2026-12-13T00:00:00Z"), new Date("2026-12-13T23:59:59Z"))).filter((f) => f.league === "esp.1");
+    expect(laliga.length).toBeGreaterThan(0);
+    expect(fpl.leagues).toEqual(["eng.1"]);
+  });
+});
+
+describe("entity index", () => {
+  it("resolveTeam_handles_nicknames", () => {
+    const idx = new EntityIndex([]);
+    const top = (n: string) => idx.resolveTeam(n)[0]?.key;
+    expect(top("Barca")).toBe("barcelona");
+    expect(top("Man City")).toBe("manchester-city");
+    expect(top("man u")).toBe("manchester-united");
+    expect(top("Spurs")).toBe("tottenham-hotspur");
+    expect(top("PSG")).toBe("paris-saint-germain");
+    expect(top("Gunners")).toBe("arsenal");
+    expect(idx.resolveTeam("Hogwarts")).toEqual([]);
+  });
+
+  it("resolvePlayer_returns_two_candidates_for_shared_surname", async () => {
+    const idx = new EntityIndex(await buildPlayerDirectory(fpl, espn, new Date("2026-12-13T12:00:00Z")));
+    const kamara = idx.resolvePlayer("Kamara", new Date("2026-12-13T12:00:00Z"));
+    expect(kamara.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(kamara.map((c) => c.teamKey))).toEqual(new Set(["aston-villa", "hull-city"]));
+    const saka = idx.resolvePlayer("saka", new Date("2026-12-13T12:00:00Z"));
+    expect(saka[0]).toMatchObject({ name: "Bukayo Saka", teamKey: "arsenal" });
+    expect(idx.resolvePlayer("Ödegaard", new Date())[0].name).toBe("Martin Ødegaard"); // accents don't matter
+  });
+});
+
+describe("rate limit", () => {
+  it("rate_limit_never_exceeded_in_burst", async () => {
+    let t = 0;
+    const limiter = new RateLimiter(2, 4, () => t, async (ms) => void (t += ms));
+    const stamps: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      await limiter.acquire();
+      stamps.push(t);
+    }
+    // Any 1-second window holds at most burst + rate calls.
+    for (const s of stamps) expect(stamps.filter((x) => x >= s && x < s + 1000).length).toBeLessThanOrEqual(6);
+    expect(stamps[19]).toBeGreaterThanOrEqual(7_500); // 16 calls past the burst at 2 per second
+  });
+});
