@@ -459,3 +459,15 @@ body[data-screen="circle"] .tabs{display:none}
 .screen.on{display:block}
 button.link{color:var(--ink);font-weight:700;text-decoration:underline;text-underline-offset:3px;padding:0}
 @media (min-width:1024px){.fine{max-width:520px}}
+/* sign up / log in: one calm card, like a good app */
+.start{display:grid;place-items:center;min-height:100vh;padding:24px 16px}
+.start-box{width:100%;max-width:400px;background:var(--card);border-radius:24px;padding:26px 22px;box-shadow:var(--hi),var(--e3)}
+.start-box .wordmark{display:inline-flex}
+.start-h{font-size:24px;font-weight:800;letter-spacing:-.02em}
+.start-p{font-size:14px;margin-top:4px}
+.start-note{font-size:12.5px;margin-top:12px;text-align:center}
+.start-switch{font-size:13px;margin-top:18px;text-align:center}
+.start-demo{font-size:12.5px;margin-top:8px;text-align:center}
+.start-demo .link{color:var(--mute);font-weight:600}
+.screen.on.start{display:grid}
+.start .field input{font-family:inherit;font-size:16px}

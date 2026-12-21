@@ -27,11 +27,11 @@ export function Landing() {
             </p>
             <div className="cta">
               <Link className="btn primary" to="/start">
-                <Icon name="auth" />
-                Sign up with passkey
+                Get started
+                <Icon name="send" />
               </Link>
               <Link className="btn ghost" to="/start?mode=signin">
-                I already have an account
+                Log in
               </Link>
             </div>
           </div>
