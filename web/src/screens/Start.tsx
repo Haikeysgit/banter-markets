@@ -42,12 +42,12 @@ function AuthFrame({ children }: { children: React.ReactNode }) {
                 Fees are on us, and nobody but you can move your money.
               </li>
             </ul>
+            <p className="credit">
+              Photo by <a href="https://unsplash.com/photos/F1j5txbVebE">Ibrahim Guetar</a> on Unsplash.
+            </p>
           </div>
           <figure className="photo auth-photo">
             <img src="https://images.unsplash.com/photo-1730933900185-6bf7eeefe23f?q=80&w=1200&auto=format&fit=crop" alt="Friends watching a football match on a television" />
-            <figcaption>
-              Photo: <a href="https://unsplash.com/photos/F1j5txbVebE">Ibrahim Guetar, Unsplash</a>
-            </figcaption>
             <div className="card float auth-float">
               <span className="ok">
                 <Icon name="check" size={16} />

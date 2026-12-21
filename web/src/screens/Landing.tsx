@@ -42,9 +42,6 @@ export function Landing() {
                 alt="Friends watching a football match on a television"
                 loading="eager"
               />
-              <figcaption>
-                Photo: <a href="https://unsplash.com/photos/F1j5txbVebE">Ibrahim Guetar, Unsplash</a>
-              </figcaption>
             </figure>
             <div className="over">
               <div className="msg bubble">
@@ -95,6 +92,9 @@ export function Landing() {
         <p className="fine">
           <Icon name="info" size={16} style={{ marginTop: 1 }} />
           Testnet only. Bets use free test dollars, never real money. A real launch would need licensing and an audited wallet.
+        </p>
+        <p className="credit">
+          Photo by <a href="https://unsplash.com/photos/F1j5txbVebE">Ibrahim Guetar</a> on Unsplash.
         </p>
       </div>
     </section>
