@@ -10,7 +10,7 @@ const background = /<rect[^>]*fill="(#[0-9A-Fa-f]{6})"/.exec(svg)?.[1];
 const inner = /<svg[^>]*>([\s\S]*)<\/svg>/.exec(svg)?.[1].replace(/<rect[^>]*\/>/, "");
 if (!background || !inner) throw new Error("mark.svg needs a background <rect> with a hex fill");
 
-const square = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="${background}"/><g transform="translate(24 24) scale(1.02) translate(-24 -23.5)">${inner}</g></svg>`;
+const square = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="${background}"/><g transform="translate(24 24) scale(.94) translate(-24 -24)">${inner}</g></svg>`;
 for (const [name, size] of [["icon-192.png", 192], ["icon-512.png", 512], ["apple-touch-icon.png", 180]] as const) {
   writeFileSync(new URL(name, DIR), new Resvg(square, { fitTo: { mode: "width", value: size } }).render().asPng());
   console.log(`web/public/brand/${name}`);

@@ -7,6 +7,7 @@ import { Icon } from "../icons";
 import { ApiError, api, type MarketCard as Card, type Message } from "../lib/api";
 import { keys, useCircleMarkets, useCircles, useLiveChannels, useMe, useMembers, useMessages } from "../lib/data";
 import { formatUsd } from "../lib/money";
+import { useVisibleArea } from "../lib/viewport";
 import { BetSheet } from "./BetSheet";
 import { GroupInfo } from "./GroupInfo";
 import { Table } from "./Table";
@@ -37,7 +38,17 @@ export function Chat() {
     const t = setTimeout(() => setWaitingSince(null), 60_000);
     return () => clearTimeout(t);
   }, [waitingSince]);
-  const bottom = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  /** At the newest message (or close enough): new ones keep it there. Reading older ones: left alone. */
+  const atEnd = useRef(true);
+  const [away, setAway] = useState(false);
+  const toEnd = () => {
+    atEnd.current = true;
+    setAway(false);
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+  };
+  useVisibleArea();
   useLiveChannels([`circle:${id}`]);
 
   const circle = circles.data?.find((c) => c.id === id);
@@ -49,9 +60,25 @@ export function Chat() {
     return m;
   }, [messages.data]);
 
+  // What you say yourself always brings you to the end.
+  const newest = messages.data?.at(-1);
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
-  }, [messages.data?.length, waitingSince]);
+    if (newest?.author && newest.author.id === me.data?.user.id) toEnd();
+  }, [newest?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The rest follows size: a new message, a card's picture arriving, the keyboard opening.
+  const ready = !!messages.data;
+  useEffect(() => {
+    if (!scroller.current || !content.current) return;
+    const follow = new ResizeObserver(() => atEnd.current && scroller.current?.scrollTo({ top: scroller.current.scrollHeight }));
+    follow.observe(scroller.current);
+    follow.observe(content.current);
+    return () => follow.disconnect();
+  }, [ready, id]);
+  const onScroll = () => {
+    const s = scroller.current!;
+    atEnd.current = s.scrollHeight - s.scrollTop - s.clientHeight < 80;
+    setAway(!atEnd.current);
+  };
 
   if (messages.error instanceof ApiError && messages.error.status === 403) {
     return (
@@ -93,7 +120,8 @@ export function Chat() {
         </button>
       </div>
 
-      <div className="chat">
+      <div className="chat-scroll" ref={scroller} onScroll={onScroll}>
+      <div className="chat" ref={content}>
         {messages.data?.length === 0 && (
           <div className="card empty">
             <b>It's just you for now</b>
@@ -120,13 +148,14 @@ export function Chat() {
             </span>
           </div>
         )}
-        <div ref={bottom} className="chat-end" />
+      </div>
       </div>
 
       <Composer
         circleId={id}
         demo={!!circle?.isDemo}
         memberHandles={(members.data ?? []).map((m) => m.handle).filter((h) => h !== me.data?.user.handle)}
+        onNewest={away ? toEnd : undefined}
         onSent={(t) => /@banterai\b/i.test(t) && setWaitingSince(Date.now())}
       />
       <BetSheet bet={bet} onClose={() => setBet(null)} />
@@ -264,9 +293,10 @@ function Draft({ m, onChanged }: { m: Card; onChanged: () => void }) {
 }
 
 /** The message box: Enter sends; "@" suggests BanterAI first, then the circle's members. */
-function Composer({ circleId, demo, memberHandles, onSent }: { circleId: string; demo: boolean; memberHandles: string[]; onSent: (text: string) => void }) {
+function Composer({ circleId, demo, memberHandles, onSent, onNewest }: { circleId: string; demo: boolean; memberHandles: string[]; onSent: (text: string) => void; onNewest?: () => void }) {
   const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
+  /** Messages go out one after another, so they arrive in the order they were written. */
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const [sel, setSel] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const at = /(^|\s)@(\w*)$/.exec(text);
@@ -277,24 +307,29 @@ function Composer({ circleId, demo, memberHandles, onSent }: { circleId: string;
     setSel(0);
     input.current?.focus();
   };
-  const send = async (e?: FormEvent, body = text) => {
+  const send = (e?: FormEvent, body = text) => {
     e?.preventDefault();
     const t = body.trim();
-    if (!t || sending) return;
-    setSending(true);
-    try {
-      await api(`/circles/${circleId}/messages`, { body: { body: t } });
-      onSent(t);
-      if (body === text) setText("");
-    } catch (err) {
-      toast(err instanceof ApiError ? err.message : "Message not sent. Try again.");
-    } finally {
-      setSending(false);
-    }
+    if (!t) return;
+    if (body === text) setText(""); // the box is free for the next one straight away
+    queue.current = queue.current.then(async () => {
+      try {
+        await api(`/circles/${circleId}/messages`, { body: { body: t } });
+        onSent(t);
+      } catch (err) {
+        toast(err instanceof ApiError ? err.message : "Message not sent. Try again.");
+        setText((now) => now || t); // give it back, unless they've started another
+      }
+    });
   };
 
   return (
     <div className="composer">
+      {onNewest && (
+        <button className="to-end" type="button" aria-label="Newest messages" onMouseDown={(e) => e.preventDefault()} onClick={onNewest}>
+          <Icon name="down" />
+        </button>
+      )}
       {options.length > 0 && (
         <div className="mentions" role="listbox" aria-label="Mention">
           {options.map((h, i) => (
@@ -333,10 +368,12 @@ function Composer({ circleId, demo, memberHandles, onSent }: { circleId: string;
           }}
           placeholder="Say your piece... (@ to tag BanterAI)"
           autoComplete="off"
+          enterKeyHint="send"
           aria-label="Message"
           maxLength={1000}
         />
-        <button className="send" type="submit" aria-label="Send" disabled={sending || !text.trim()}>
+        {/* Keeping the focus in the box keeps the keyboard up, so a chat can flow. */}
+        <button className="send" type="submit" aria-label="Send" disabled={!text.trim()} onMouseDown={(e) => e.preventDefault()}>
           <Icon name="send" />
         </button>
       </form>

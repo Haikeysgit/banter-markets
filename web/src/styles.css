@@ -129,7 +129,12 @@ body[data-screen="landing"] .tabs,body[data-screen="chat"] .tabs{display:none}
 .av{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;flex:none}
 
 /* ---------- chat ---------- */
-.chat{padding:14px 14px 170px;display:flex;flex-direction:column;gap:10px}
+/* The chat fills exactly the part of the screen you can see: header, messages that scroll, message box. */
+.screen.on[data-screen="chat"]{display:flex;flex-direction:column;height:100vh;min-height:0;padding:0;overflow:hidden}
+.screen[data-screen="chat"] .bar{flex:none}
+.chat-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.chat{padding:14px;display:flex;flex-direction:column;gap:10px}
+.to-end{position:absolute;right:14px;bottom:calc(100% + 12px);width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--card);color:var(--ink);box-shadow:var(--shadow),0 0 0 1px var(--line)}
 .day{align-self:center;font-size:11px;font-weight:700;color:var(--soft);margin:4px 0}
 .msg-row{display:flex;gap:8px;align-items:flex-end}
 .msg{max-width:78%;background:var(--card);border:1px solid var(--line);border-radius:16px 16px 16px 6px;padding:8px 12px;font-size:14.5px;line-height:1.4}
@@ -142,16 +147,17 @@ body[data-screen="landing"] .tabs,body[data-screen="chat"] .tabs{display:none}
 .sys b.y{color:var(--yes)} .sys b.n{color:var(--no)}
 .draft{border-style:dashed}
 .draft .acts{display:flex;gap:8px;margin-top:12px}
-/* Scrolling to the newest message stops above the fixed message box, not behind it. */
-.chat-end{scroll-margin-bottom:190px}
-.composer{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;background:var(--card);border-top:1px solid var(--line);padding:10px 14px max(24px,env(safe-area-inset-bottom));z-index:20}
+.composer{position:relative;flex:none;background:var(--card);border-top:1px solid var(--line);padding:10px 14px max(24px,env(safe-area-inset-bottom));z-index:20}
 .chips{display:flex;gap:6px;margin-bottom:10px;overflow-x:auto;scrollbar-width:none}
 .chips button{white-space:nowrap;font-size:12.5px;font-weight:600;color:var(--brand);background:var(--brand-soft);border-radius:999px;padding:7px 12px}
 .chips button:hover{background:#DDF09A}
 .chips .replay{display:inline-flex;align-items:center;gap:5px;background:var(--brand);color:var(--brand-ink)}
 .chips .replay:hover{background:var(--brand)}
 .inp{display:flex;gap:8px}
-.inp input{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:14.5px;outline:none}
+/* Text boxes are never under 16px: an iPhone zooms the page in on smaller ones. */
+.inp input{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:16px;outline:none}
+[data-keyboard] .composer{padding-bottom:10px}
+[data-keyboard] .composer .chips{display:none}
 .inp input:focus{border-color:var(--brand)}
 .send{width:48px;height:48px;border-radius:14px;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center}
 .typing{display:inline-flex;gap:3px;padding:10px 12px;background:var(--card);border:1px solid var(--line);border-radius:14px}
@@ -281,10 +287,8 @@ body[data-screen="landing"] .tabs,body[data-screen="chat"] .tabs{display:none}
   .tabs{display:none!important}
   .main{min-width:0}
   .screen{padding-bottom:40px}
-  .chat{padding:20px 28px 190px}
+  .chat{padding:20px 28px}
   .tabs{left:calc(50% - 40px);max-width:680px}
-  .composer{max-width:none}
-  .composer{left:auto;right:auto;transform:none;position:fixed;width:calc(min(100vw,1280px) - 560px);bottom:0;margin-left:0}
   .sheet{max-width:440px;bottom:auto;top:50%;border-radius:24px;transform:translate(-50%,-40%) scale(.98);opacity:0;pointer-events:none;transition:all .2s}
   .sheet.on{transform:translate(-50%,-50%);opacity:1;pointer-events:auto}
   .grab{display:none}
@@ -372,7 +376,7 @@ a.card,.mini,.li{transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .
 .opt p{font-size:12.5px;color:var(--mute)}
 .field{display:block;margin-top:14px}
 .field span{display:block;font-size:12.5px;font-weight:700;color:var(--mute);margin-bottom:6px}
-.field input{width:100%;font-family:var(--mono);font-size:13px;padding:13px 14px;border-radius:14px;border:1px solid transparent;background:var(--bg);box-shadow:var(--well);outline:none}
+.field input{width:100%;font-family:var(--mono);font-size:16px;padding:13px 14px;border-radius:14px;border:1px solid transparent;background:var(--bg);box-shadow:var(--well);outline:none}
 .field input:focus{border-color:var(--brand)}
 .err{margin-top:10px;font-size:12.5px;font-weight:600;color:var(--no)}
 .addr-box{margin-top:16px;padding:14px;border-radius:14px;background:var(--well-bg);box-shadow:var(--well);font-family:var(--mono);font-size:13px;line-height:1.6;word-break:break-all;text-align:center}
@@ -515,7 +519,7 @@ button.link{color:var(--ink);font-weight:700;text-decoration:underline;text-unde
 .gi-set p{margin-top:1px;font-size:12.5px;line-height:1.4;color:var(--mute)}
 .gi-h{margin:24px 2px 8px;font-size:13px;font-weight:700;color:var(--mute)}
 .gi-find{display:flex;align-items:center;gap:8px;height:42px;margin-bottom:8px;padding:0 12px;border-radius:14px;background:var(--well-bg);box-shadow:var(--well);color:var(--mute)}
-.gi-find input{flex:1;min-width:0;background:none;border:0;outline:none;font-size:14.5px;color:var(--ink)}
+.gi-find input{flex:1;min-width:0;background:none;border:0;outline:none;font-size:16px;color:var(--ink)}
 .gi-find:focus-within{box-shadow:var(--well),0 0 0 2px var(--ink)}
 .gi-list{list-style:none;margin:0;padding:0;border-radius:16px;background:var(--card);border:1px solid var(--line);box-shadow:var(--e1);overflow:hidden}
 .gi-list:empty{display:none}
@@ -559,6 +563,7 @@ button.link{color:var(--ink);font-weight:700;text-decoration:underline;text-unde
 .pf-end{padding-top:18px}
 /* On phones, logging out waits at the bottom, away from the everyday things. */
 @media (max-width:1023px){
+  .screen.on[data-screen="chat"]{position:fixed;left:0;right:0;top:var(--vv-top,0px);height:var(--vv-height,100dvh);max-width:480px;margin:0 auto}
   .screen.on[data-screen="profile"]{display:flex;flex-direction:column;min-height:100dvh}
   [data-screen="profile"] > .pad{flex:1;display:flex;flex-direction:column}
   .pf-end{margin-top:auto}

@@ -366,3 +366,94 @@ test("a_bet_on_home_shows_yes_and_no_without_scrolling", async ({ browser }) => 
   expect(button.y + button.height).toBeLessThanOrEqual(bar.y);
   await expect(page.locator('[data-market="m1"]')).toContainText("Single source"); // still said before anyone bets
 });
+
+test("no_text_box_makes_an_iphone_zoom_in", async ({ browser }) => {
+  // Safari on iPhone zooms the whole page when a focused text box is under 16px.
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 664 } });
+  const page = await ctx.newPage();
+  const small = () => page.locator("input:visible").evaluateAll((els) => els.filter((e) => parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.getAttribute("aria-label") ?? e.getAttribute("placeholder")));
+  await signUp(page, handle("ada"));
+  await expect(page).toHaveURL(/home/);
+  await page.getByRole("button", { name: "Withdraw" }).click();
+  await expect(page.getByLabel("Amount to withdraw")).toBeVisible();
+  expect(await small()).toEqual([]);
+  await page.goto("/circles?new=1");
+  await expect(page.getByLabel("Circle name")).toBeVisible();
+  expect(await small()).toEqual([]);
+  await newCircle(page, "Zoomers");
+  expect(await small()).toEqual([]);
+  await page.getByRole("button", { name: "Group info" }).last().click();
+  await page.getByRole("button", { name: "Search" }).click();
+  expect(await small()).toEqual([]);
+});
+
+test("chat_stays_put_while_you_type_and_read", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 664 } });
+  const page = await ctx.newPage();
+  await signUp(page, handle("ada"));
+  const { link } = await newCircle(page, "Steady");
+  const friend = await newUser(browser, "bola", new URL(link).pathname);
+  await expect(friend.page).toHaveURL(/\/c\//);
+  for (let i = 0; i < 14; i++) {
+    await say(page, `line ${i}`);
+    await expect(page.getByText(`line ${i}`, { exact: true })).toBeVisible();
+  }
+  const box = async (s: string) => (await page.locator(s).last().boundingBox())!;
+  const settled = (height: number) =>
+    expect
+      .poll(async () => {
+        const [composer, newest] = [await box(".composer"), await box(".msg.me")];
+        return { sits: Math.round(composer.y + composer.height) === height, clear: newest.y + newest.height <= composer.y, page: await page.evaluate(() => [window.scrollY, document.documentElement.scrollWidth]) };
+      })
+      .toEqual({ sits: true, clear: true, page: [0, 390] });
+  await settled(664);
+  // The keyboard opens: the header stays, the newest message rises with the box, nothing spills over.
+  await page.getByRole("textbox", { name: "Message" }).click();
+  await page.setViewportSize({ width: 390, height: 360 });
+  await settled(360);
+  expect((await box(".bar")).y).toBe(0);
+  // Sending keeps the keyboard up: the box keeps its focus.
+  await page.getByRole("textbox", { name: "Message" }).fill("still typing");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByRole("textbox", { name: "Message" })).toBeFocused();
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("");
+  await settled(360);
+  // Reading older messages: a friend's new one doesn't drag you down, and one tap takes you there.
+  await page.getByText("line 0", { exact: true }).scrollIntoViewIfNeeded();
+  await say(friend.page, "are you there?");
+  await expect(page.getByRole("button", { name: "Newest messages" })).toBeVisible();
+  await expect(page.getByText("are you there?")).toBeAttached();
+  await expect(page.getByText("line 0", { exact: true })).toBeInViewport();
+  await page.getByRole("button", { name: "Newest messages" }).click();
+  await expect(page.getByText("are you there?")).toBeInViewport();
+});
+
+test("an_iphone_keyboard_covers_the_page_and_the_chat_still_fits", async ({ browser }) => {
+  // iPhones (Safari, Chrome and home-screen apps alike) keep the page's height, shrink only the visible
+  // part, and may slide it down. Stand in for that here.
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 664 } });
+  await ctx.addInitScript(() => {
+    const vv = Object.assign(new EventTarget(), { width: 390, height: 664, offsetTop: 0, scale: 1 });
+    Object.defineProperty(window, "visualViewport", { value: vv });
+    (window as unknown as { keyboard: (h: number, top: number) => void }).keyboard = (h, top) => (Object.assign(vv, { height: h, offsetTop: top }), vv.dispatchEvent(new Event("resize")));
+  });
+  const page = await ctx.newPage();
+  await signUp(page, handle("ada"));
+  await newCircle(page, "iPhones");
+  for (let i = 0; i < 12; i++) {
+    await say(page, `line ${i}`);
+    await expect(page.getByText(`line ${i}`, { exact: true })).toBeVisible();
+  }
+  const edges = async () => {
+    const [bar, composer, newest] = await Promise.all([".bar", ".composer", ".msg.me"].map(async (q) => (await page.locator(q).last().boundingBox())!));
+    return { top: Math.round(bar.y), bottom: Math.round(composer.y + composer.height), clear: newest.y + newest.height <= composer.y };
+  };
+  const keyboard = (h: number, top: number) => page.evaluate(([a, b]) => (window as unknown as { keyboard: (h: number, top: number) => void }).keyboard(a, b), [h, top]);
+  await expect.poll(edges).toEqual({ top: 0, bottom: 664, clear: true });
+  await keyboard(330, 0);
+  await expect.poll(edges).toEqual({ top: 0, bottom: 330, clear: true });
+  await keyboard(330, 90); // pushed down by the browser: the whole chat moves with what you can see
+  await expect.poll(edges).toEqual({ top: 90, bottom: 420, clear: true });
+  await keyboard(664, 0);
+  await expect.poll(edges).toEqual({ top: 0, bottom: 664, clear: true });
+});

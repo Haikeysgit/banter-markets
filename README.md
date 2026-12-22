@@ -1,3 +1,5 @@
+<img src="web/public/brand/mark.svg" alt="" width="64">
+
 # Banter Markets
 
 **Your group chat's hottest football take, turned into a live market.**
@@ -106,7 +108,7 @@ BanterAI works without an AI key by using its built-in rules, which cover the co
 | --- | --- |
 | `pnpm -F @banter/server test` | Over 380 server tests: money, limits, settlement, BanterAI, privacy |
 | `pnpm -F @banter/web test` | Money formatting, signing checks, live updates |
-| `pnpm -F @banter/web test:e2e` | 15 journeys in a real browser (needs Chrome) |
+| `pnpm -F @banter/web test:e2e` | 19 journeys in a real browser (needs Chrome) |
 | `pnpm contract:test` | The contract, including random betting sequences (needs Rust) |
 | `pnpm guard` | No secrets in files or history, BanterAI can't reach a signing key, and the committed contract is the deployed one |
 

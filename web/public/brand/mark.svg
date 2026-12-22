@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
-  <!-- Banter Markets mark. The one logo file: the app, the tab icon and share images all use it. -->
+  <!-- Banter Markets mark: two chat bubbles stacked into a B. The one logo file: the app, the tab icon and share images all use it. -->
   <rect width="48" height="48" rx="11" fill="#141619"/>
-  <path d="M13 33V17.5A3.5 3.5 0 0 1 16.5 14h15a3.5 3.5 0 0 1 3.5 3.5V27a3.5 3.5 0 0 1-3.5 3.5H18.5z" fill="none" stroke="#CBF23D" stroke-width="2.6" stroke-linejoin="round"/>
-  <path d="M19 22.5l3.2 3.2L28.5 19.5" fill="none" stroke="#CBF23D" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(-.4 -1.2)" fill="#CBF23D" stroke="#CBF23D" stroke-width="2" stroke-linejoin="round"><path d="M15 10.500h10.500a5 5 0 0 1 0 10H15z"/><path d="M15 25h13.500a5.250 5.250 0 0 1 0 10.500H21.500L15 40z"/></g>
 </svg>
