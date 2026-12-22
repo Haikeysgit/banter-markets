@@ -24,7 +24,7 @@ const USD = 10_000_000n;
 
 const MENTION = /@banterai\b[,:]?/gi;
 /** Cheap check before spending LLM quota on an untagged message. */
-const CLAIMISH = /\b(scores?|scored|goals?|wins?|beat|beats|smash|lose|draw|over|under|booked|carded|cards?|yellow|red|starts?|bench|corners?|shots?|assists?|clean sheet|btts|gg|brace|hat-?trick|half time|break|first|saves?|concede)\b|\d\s*-\s*\d/i;
+const CLAIMISH = /\b(scor(?:e|es|ed|ing)|goals?|win(?:s|ning)?|won|beat(?:s|ing)?|smash(?:es|ing)?|thrash(?:es|ing)?|lose|loses|losing|draws?|drawing|over|under|book(?:ed|ing)|carded|cards?|yellow|red|sent off|start(?:s|ed|ing)?|bench(?:ed)?|corners?|shots?|assist(?:s|ed|ing)?|clean sheet|btts|gg|brace|hat-?trick|half time|break|first|sav(?:e|es|ing)|conced(?:e|es|ing)|relegat(?:ed|ion)|go(?:es|ing)? down|top (?:4|four)|title|league|champions?|finish(?:es|ing)? (?:above|below|ahead))\b|\d\s*-\s*\d/i;
 const EDITISH = /\b(make it|not|instead|change|rather|tomorrow|today|first|second|half)\b|\d/i;
 const WIN_Q = /(?:what|how much)[^?]*\bwin\b[^?$\d]*\$?\s*(\d{1,6}(?:\.\d{1,2})?)/i;
 const POOL_Q = /\b(pool|how much (?:is|dey) (?:in|inside))\b/i;
@@ -83,7 +83,13 @@ export class BanterAI {
       const win = text.match(WIN_Q);
       if (win) return this.answerWin(m.circleId, win[1]);
       if (POOL_Q.test(text)) return this.answerPool(m.circleId);
-      const r = await converse(this.d, who, text);
+      let r: AgentReply | null;
+      try {
+        r = await converse(this.d, who, text);
+      } catch (e) {
+        (this.d.log ?? console.error)("BanterAI couldn't answer a tagged message", e);
+        return this.say(m.circleId, persona.DATA_DOWN);
+      }
       return this.reply(m.circleId, r ?? { type: "clarify", text: persona.HELP });
     }
 

@@ -11,7 +11,7 @@ import type { Fixture, MatchStats, PlayerStat } from "./types.js";
 /** Recent matches per team, newest first. More than this stops telling you about current form. */
 export const HISTORY_GAMES = 8;
 /** Opening odds are a starting point: a draft never waits long for them. */
-export const HISTORY_TIMEOUT_MS = 8_000;
+export const HISTORY_TIMEOUT_MS = 12_000;
 const CACHE_MS = 60 * 60_000;
 
 export type RecentSource = {

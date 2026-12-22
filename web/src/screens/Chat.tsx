@@ -114,12 +114,12 @@ export function Chat() {
             </span>
           </div>
         )}
-        <div ref={bottom} />
+        <div ref={bottom} className="chat-end" />
       </div>
 
-      {circle?.isDemo && <ReplayBar />}
       <Composer
         circleId={id}
+        demo={!!circle?.isDemo}
         memberHandles={(members.data ?? []).map((m) => m.handle).filter((h) => h !== me.data?.user.handle)}
         onSent={(t) => /@banterai\b/i.test(t) && setWaitingSince(Date.now())}
       />
@@ -172,7 +172,7 @@ function Line({ msg, myId, market, onBet, onChanged }: { msg: Message; myId?: st
 }
 
 /** Demo circle only: settle a real past match in about a minute (labeled historical replay). */
-function ReplayBar() {
+function ReplayChip() {
   const [busy, setBusy] = useState(false);
   const run = async () => {
     setBusy(true);
@@ -186,13 +186,9 @@ function ReplayBar() {
     }
   };
   return (
-    <div className="replay-bar">
-      <button className="btn ghost" type="button" onClick={run} disabled={busy}>
-        <Icon name="clock" />
-        {busy ? "Opening a replay…" : "Replay a finished match"}
-      </button>
-      <span className="muted">See a market settle and pay out in about a minute.</span>
-    </div>
+    <button className="replay" type="button" onClick={run} disabled={busy}>
+      <Icon name="clock" size={14} /> {busy ? "Opening a replay…" : "See a bet settle in 1 min"}
+    </button>
   );
 }
 
@@ -261,7 +257,7 @@ function Draft({ m, onChanged }: { m: Card; onChanged: () => void }) {
 }
 
 /** The message box: Enter sends; "@" suggests BanterAI first, then the circle's members. */
-function Composer({ circleId, memberHandles, onSent }: { circleId: string; memberHandles: string[]; onSent: (text: string) => void }) {
+function Composer({ circleId, demo, memberHandles, onSent }: { circleId: string; demo: boolean; memberHandles: string[]; onSent: (text: string) => void }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [sel, setSel] = useState(0);
@@ -303,6 +299,7 @@ function Composer({ circleId, memberHandles, onSent }: { circleId: string; membe
         </div>
       )}
       <div className="chips" aria-label="Try a message">
+        {demo && <ReplayChip />}
         {SUGGEST.map((s) => (
           <button key={s} type="button" onClick={() => send(undefined, s)}>
             {s}

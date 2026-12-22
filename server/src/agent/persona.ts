@@ -9,6 +9,9 @@ export const OPINION =
 
 export const NO_OPEN_MARKET = "There's no open market in this circle yet. Tag me with a claim and I'll make one.";
 
+/** Tagged, but the football data can't be reached: say so rather than leave them hanging. */
+export const DATA_DOWN = "I can't reach the football data right now, so I can't open that market. Try me again in a few minutes.";
+
 export function whatDoIWin(question: string, stake: string, yes: string, no: string): string {
   return `On "${question}": ${stake} on YES pays ${yes}. ${stake} on NO pays ${no}. Odds move as people bet, and your payout locks when you bet.`;
 }
@@ -39,6 +42,7 @@ export function allCopySamples(): string[] {
     HELP,
     OPINION,
     NO_OPEN_MARKET,
+    DATA_DOWN,
     RISKY_BET,
     whatDoIWin(q, "$10.00", "$19.90", "$20.40"),
     pool(q, "$340.00", 62),

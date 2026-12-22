@@ -25,6 +25,13 @@ const scoreOf = (c: any) => Number(typeof c.score === "object" && c.score !== nu
 /** Key event type, from the live API's nested { text } shape. */
 const eventText = (k: any) => String(k.type?.text ?? "");
 
+/** A match that finished over two days ago won't change; anything else may, so settlement re-reads it. */
+function keepSummary(s: any): number {
+  const c = s?.header?.competitions?.[0];
+  const over = status(c?.status?.type?.name ?? "") === "finished";
+  return over && Date.now() - Date.parse(c.date) > 2 * DAY_MS ? 7 * DAY_MS : 60_000;
+}
+
 export class EspnProvider implements FootballProvider {
   readonly id = "espn";
   constructor(private fetchJson: FetchJson, readonly leagues: string[] = ["eng.1", "esp.1", "ita.1", "ger.1", "fra.1", "uefa.champions"]) {}
@@ -58,9 +65,10 @@ export class EspnProvider implements FootballProvider {
     const out: Fixture[] = [];
     for (let d = new Date(Date.UTC(fromUtc.getUTCFullYear(), fromUtc.getUTCMonth(), fromUtc.getUTCDate())); d <= toUtc; d = new Date(d.getTime() + DAY_MS)) {
       for (const league of this.leagues) {
-        // Today's and past days change minute to minute; future days rarely do.
-        const future = d.getTime() > Date.now() + DAY_MS;
-        const sb = await this.fetchJson(`${BASE}/${league}/scoreboard?dates=${ymd(d)}`, { ttlMs: future ? 600_000 : 60_000 });
+        // Matches around today change minute to minute; other days rarely do. A moved kickoff is
+        // caught by the fixture watch, which reads the match itself.
+        const quiet = d.getTime() > Date.now() + DAY_MS || d.getTime() < Date.now() - 3 * DAY_MS;
+        const sb = await this.fetchJson(`${BASE}/${league}/scoreboard?dates=${ymd(d)}`, { ttlMs: quiet ? 3 * 3_600_000 : 60_000 });
         for (const ev of sb?.events ?? []) {
           const f = this.toFixture(league, ev);
           if (f.kickoffUtc >= fromUtc && f.kickoffUtc <= toUtc) out.push(f);
@@ -100,7 +108,7 @@ export class EspnProvider implements FootballProvider {
 
   private async summary(providerId: string) {
     const [league, id] = providerId.split(":");
-    const s = await this.fetchJson(`${BASE}/${league}/summary?event=${id}`, { ttlMs: 60_000 });
+    const s = await this.fetchJson(`${BASE}/${league}/summary?event=${id}`, { ttlMs: keepSummary });
     return s ? { league, id, s } : undefined;
   }
 

@@ -15,7 +15,7 @@ test("judge_path_under_120s", async ({ browser }) => {
   await expect(page.locator(".card.mk:not(.draft)")).toHaveCount(3, { timeout: 15_000 });
 
   // Replay a real past match, bet on it, watch it settle and pay.
-  await page.getByRole("button", { name: "Replay a finished match" }).click();
+  await page.getByRole("button", { name: "See a bet settle in 1 min" }).click();
   const replay = page.locator(".card.mk", { hasText: "Historical replay" });
   await expect(replay).toBeVisible({ timeout: 15_000 });
   await replay.getByRole("button", { name: /^Yes/ }).click();

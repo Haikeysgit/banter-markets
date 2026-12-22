@@ -92,14 +92,14 @@ describe("providers", () => {
   });
 
   it("future_fixture_lists_are_cached_longer", async () => {
-    // Today's and past days change minute to minute; future days rarely do.
-    const ttls: Record<string, number | undefined> = {};
+    // Today's matches change minute to minute; days further out rarely do.
+    const ttls: Record<string, unknown> = {};
     const p = new EspnProvider(async (url, o) => ((ttls[url.slice(-8)] = o?.ttlMs), { events: [] }), ["eng.1"]);
     const now = new Date();
     await p.getFixtures(now, new Date(now.getTime() + 3 * 86_400_000));
     const days = Object.keys(ttls).sort();
     expect(ttls[days[0]]).toBe(60_000);
-    expect(ttls[days.at(-1)!]).toBe(600_000);
+    expect(ttls[days.at(-1)!]).toBe(3 * 3_600_000);
   });
 
   it("la_liga_comes_from_espn_only", async () => {

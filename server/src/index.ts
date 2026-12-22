@@ -54,22 +54,24 @@ const ctx: onchain.ChainCtx = {
   allow: { markets: deployment.markets, accountWasmHash: ACCOUNT_WASM_HASH, token: deployment.usdc },
   guard: new SponsorGuard(),
 };
-// Football data, shared by BanterAI and the resolver. At most one request a second per source:
-// these are free, unofficial APIs.
-// One rate limit for everything we ask ESPN.
-const espnFetch = liveFetch(new RateLimiter(4, 8));
+// Football data, shared by BanterAI and the resolver. These are free, unofficial APIs: one gentle
+// rate limit per source for everything we ask it, with answers kept on disk across restarts.
+const cacheDir = join(config.dataDir, "http-cache");
+const espnFetch = liveFetch(new RateLimiter(2, 5), { cacheDir });
 const espn = new EspnProvider(espnFetch);
-const fpl = new FplProvider(liveFetch(new RateLimiter(1, 5)));
+const fpl = new FplProvider(liveFetch(new RateLimiter(1, 5), { cacheDir }));
 
 // Every player the data knows, built in the background at start and every 6 hours, so BanterAI
 // never makes a chat wait for it. Until the first build finishes, a draft waits for that one build.
+const RETRY_MS = 15 * 60_000;
 let directory: PlayerCandidate[] | undefined;
 let building: Promise<PlayerCandidate[]> | undefined;
-const rebuildDirectory = () =>
+const rebuildDirectory = (): Promise<PlayerCandidate[]> =>
   (building = buildPlayerDirectory(fpl, espn, new Date())
     .then((d) => (directory = d))
     .catch((e) => {
-      console.error("player directory build failed", e);
+      console.error("player directory build failed; trying again in 15 minutes", e);
+      setTimeout(() => void rebuildDirectory(), RETRY_MS);
       return directory ?? [];
     }));
 void rebuildDirectory();
@@ -82,9 +84,12 @@ const players = async () => directory ?? (await building!);
 const price = livePrice(espn, fpl);
 // League tables and Champions League results, for season-long markets.
 const season = new EspnSeason(espnFetch);
-const warmFixtures = () => espn.getFixtures(new Date(), new Date(Date.now() + 7 * 86_400_000)).catch((e) => console.error("fixture warm-up failed", e));
+const warmFixtures = (): Promise<unknown> => espn.getFixtures(new Date(), new Date(Date.now() + 7 * 86_400_000)).catch((e) => {
+  console.error("fixture warm-up failed; trying again in 15 minutes", e);
+  setTimeout(() => void warmFixtures(), RETRY_MS);
+});
 void warmFixtures();
-setInterval(() => void warmFixtures(), 10 * 60_000);
+setInterval(() => void warmFixtures(), 3 * 3_600_000);
 
 const odds = {
   quote: (id: Buffer, side: onchain.Side, amount: bigint) => onchain.quote(ctx, id, side, amount),

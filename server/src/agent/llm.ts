@@ -40,6 +40,7 @@ Rules: a number with no "exactly" means at least that many ("Saka scores 2", "5 
 "beat", "smash", "thrash", "destroy", "win" are team_win; "goalless" is total_goals eq 0;
 a keeper "keeps a clean sheet" is clean_sheet with player set to the keeper;
 "to score" alone is goals gte 1; "booked"/"carded"/"collect yellow" is stat booked gte 1; "keep a clean sheet" is clean_sheet;
+"benched", "dropped", "on the bench", "won't start" are player_starts;
 "both teams to score"/"BTTS"/"GG" is both_teams_score; "win" with no opponent is team_win without opponent;
 season is for the whole season, never one match: "Arsenal will win the league", "PSG win the Champions League", "Chelsea finish top four", "United go down", "Arsenal finish above Spurs";
 winning a competition or a title is always season, not team_win;

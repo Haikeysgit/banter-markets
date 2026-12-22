@@ -35,7 +35,7 @@ function fakeLlm(known: Record<string, object>) {
   return { llm: new LlmChain([{ name: "groq", apiKey: "k", model: "m" }], fetchFn as typeof fetch), seen };
 }
 
-async function setup(opts: { llm?: LlmChain; listens?: boolean } = {}) {
+async function setup(opts: { llm?: LlmChain; listens?: boolean; espnDown?: boolean } = {}) {
   const made = await createDb({ memory: true });
   close = made.close;
   const db = made.db;
@@ -52,7 +52,9 @@ async function setup(opts: { llm?: LlmChain; listens?: boolean } = {}) {
     quote: async (_id: Buffer, side: "yes" | "no", amount: bigint) => (amount * (side === "yes" ? 199n : 204n)) / 100n,
     priceBps: async () => ({ yes: 5025, no: 4975 }),
   };
-  const ai = new BanterAI({ db, hub, draft: draftDeps(), llm: opts.llm, chain, now: () => clock.now });
+  const draft = draftDeps();
+  if (opts.espnDown) draft.espn = { ...draft.espn, getFixtures: async () => { throw new Error("403 from site.api.espn.com"); } };
+  const ai = new BanterAI({ db, hub, draft, llm: opts.llm, chain, now: () => clock.now, log: opts.espnDown ? () => {} : undefined });
   const say = async (text: string, who = ada.id) => {
     const m = await postMessage(db, hub, who, circle.id, text, clock.now);
     await ai.onMessage({ id: m.id, circleId: circle.id, authorId: who, kind: "text", body: text });
@@ -133,6 +135,41 @@ describe("BanterAI in the chat", () => {
     for (let i = 0; i < 8; i++) await t.say(`lol again ${i}`);
     await t.say("Haaland scores 2 tonight", t.tunde.id);
     expect(await t.agentSaid()).toHaveLength(2); // 20 messages later
+  });
+
+  it("everyday_ways_of_making_a_claim_reach_the_ai", async () => {
+    // The owner's message on 2026-12-22 got no answer: the filter knew "bench" but not "benched".
+    const lines = [
+      "I think Haaland has every chance to be benched in his next game",
+      "Haaland is not starting",
+      "Palmer is scoring tomorrow",
+      "Arsenal are winning the league",
+      "United are getting relegated",
+      "City will finish top four",
+      "Chelsea go lose am",
+      "Rice will be sent off",
+    ];
+    const { llm, seen } = fakeLlm({});
+    const t = await setup({ llm });
+    for (const l of lines) await t.say(l);
+    expect(seen).toEqual(lines);
+    await t.say("lol good morning everybody");
+    expect(seen).toHaveLength(lines.length); // plain chat still costs nothing
+  });
+
+  it("a_tagged_message_gets_an_answer_even_when_football_data_is_down", async () => {
+    const t = await setup({ espnDown: true });
+    await t.say("@BanterAI Saka will score");
+    const said = await t.agentSaid();
+    expect(said).toHaveLength(1);
+    expect(said[0].body).toBe(persona.DATA_DOWN);
+  });
+
+  it("an_untagged_claim_stays_quiet_when_football_data_is_down", async () => {
+    const { llm } = fakeLlm({ "Saka will score": { kind: "player_stat", player: "Saka", stat: "goals", op: "gte", n: 1 } });
+    const t = await setup({ llm, espnDown: true });
+    await t.say("Saka will score");
+    expect(await t.agentSaid()).toHaveLength(0);
   });
 
   it("listen_toggle_off_stops_offers_but_not_mentions", async () => {

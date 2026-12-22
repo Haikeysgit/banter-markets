@@ -197,3 +197,19 @@ test("shared_link_lets_a_friend_bet_without_joining_the_circle", async ({ browse
   await page.goto(url);
   await expect(page.getByText("You're not in this circle.")).toBeVisible();
 });
+
+test("newest_message_stays_above_the_message_box", async ({ browser }) => {
+  const a = await newUser(browser, "ada");
+  await newCircle(a.page, "Scrollers");
+  for (let i = 0; i < 16; i++) {
+    await say(a.page, `line ${i}`);
+    await expect(a.page.getByText(`line ${i}`, { exact: true })).toBeVisible();
+  }
+  const bottom = async (s: string) => (await a.page.locator(s).last().boundingBox())!;
+  await expect
+    .poll(async () => {
+      const m = await bottom(".msg.me");
+      return m.y + m.height <= (await bottom(".composer")).y;
+    })
+    .toBe(true);
+});
