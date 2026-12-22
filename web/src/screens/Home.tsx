@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { Avatar, CircleCrest, HIDDEN, MarketCard, Naira, useBalanceHidden } from "../components";
+import { Avatar, CircleCrest, HIDDEN, Logo, MarketCard, Naira, useBalanceHidden } from "../components";
 import { Icon } from "../icons";
+import { useInstall } from "../lib/install";
 import type { MarketCard as Card } from "../lib/api";
 import { useBalance, useCircles, useMatchday, useMe, useMyBets } from "../lib/data";
 import { BetSheet } from "./BetSheet";
@@ -60,6 +61,45 @@ function greeting(d = new Date()) {
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }
 
+/**
+ * Phones only, once: how to keep Banter on the home screen. Passkey accounts only, because an iPhone
+ * gives the home-screen app its own storage and a demo wallet's key would stay behind in the browser.
+ */
+function InstallCard() {
+  const me = useMe();
+  const install = useInstall();
+  if (!install || me.data?.user.signerKind !== "passkey") return null;
+  return (
+    <div className="card install">
+      <Logo />
+      <span className="grow">
+        <b>Keep Banter on your home screen</b>
+        <p>
+          {install.kind === "prompt" && "It opens like an app, one tap from your chats."}
+          {install.kind === "iphone" && (
+            <>
+              Tap <Icon name="share-ios" size={15} aria-label="Share" /> Share, then <strong>Add to Home Screen</strong>. Sign in once more there with your passkey.
+            </>
+          )}
+          {install.kind === "menu" && (
+            <>
+              Open your browser's menu, then tap <strong>Add to Home screen</strong>.
+            </>
+          )}
+        </p>
+        {install.kind === "prompt" && (
+          <button className="btn primary" type="button" onClick={() => void install.install()}>
+            Install
+          </button>
+        )}
+      </span>
+      <button className="icon-btn" type="button" aria-label="Not now" onClick={install.dismiss}>
+        <Icon name="close" size={18} />
+      </button>
+    </div>
+  );
+}
+
 export function Home() {
   const me = useMe();
   const circles = useCircles();
@@ -115,6 +155,7 @@ export function Home() {
             </Link>
           </div>
         )}
+        <InstallCard />
         {openBets.length > 0 && (
           <>
             <div className="h2">

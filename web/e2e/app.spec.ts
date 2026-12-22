@@ -288,3 +288,34 @@ test("log_out_sits_at_the_bottom_on_a_phone", async ({ browser }) => {
   await a.page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   expect(await gap()).toBeGreaterThanOrEqual(0);
 });
+
+test("home_screen_card_shows_on_phones_once", async ({ browser }) => {
+  const phone = async (userAgent: string) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, userAgent });
+    const page = await ctx.newPage();
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send("WebAuthn.enable");
+    await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+    await page.goto("/start");
+    await page.getByLabel("Handle").fill(handle("pk"));
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Let's go" }).click();
+    await expect(page).toHaveURL(/\/home/);
+    return page;
+  };
+  const page = await phone("Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1");
+  const card = page.locator(".install");
+  await expect(card).toContainText("Add to Home Screen");
+  await card.getByRole("button", { name: "Not now" }).click();
+  await expect(card).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(".bal")).toBeVisible();
+  await expect(card).toHaveCount(0); // asked once, never again
+
+  // A laptop never sees it, and the pieces a phone needs to install are really served.
+  const laptop = await newUser(browser, "ada");
+  await expect(laptop.page.locator(".bal")).toBeVisible();
+  await expect(laptop.page.locator(".install")).toHaveCount(0);
+  const manifest = await (await laptop.page.request.get("/manifest.webmanifest")).json();
+  for (const i of manifest.icons) expect((await laptop.page.request.get(i.src)).headers()["content-type"]).toBe("image/png");
+});

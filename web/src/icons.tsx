@@ -30,10 +30,11 @@ const SPRITE = `<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12
 <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
 <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v5.5c0 4.3-2.9 7.6-7 9-4.1-1.4-7-4.7-7-9V6z"/></symbol>
 <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></symbol>
+<symbol id="i-share-ios" viewBox="0 0 24 24"><path d="M12 15V4M8.5 7.5L12 4l3.5 3.5M7 11H6a1 1 0 00-1 1v7a1 1 0 001 1h12a1 1 0 001-1v-7a1 1 0 00-1-1h-1"/></symbol>
 <symbol id="i-share" viewBox="0 0 24 24"><circle cx="17.5" cy="6" r="2.5"/><circle cx="6.5" cy="12" r="2.5"/><circle cx="17.5" cy="18" r="2.5"/><path d="M8.7 10.8l6.6-3.6M8.7 13.2l6.6 3.6"/></symbol>
 <symbol id="i-mark" viewBox="0 0 24 24"><path d="M6 17.5V7.5A2.5 2.5 0 018.5 5h7A2.5 2.5 0 0118 7.5v5a2.5 2.5 0 01-2.5 2.5H9.5z"/><path d="M9.5 11l1.8 1.8L14.8 9"/></symbol>`;
 
-export type IconName = "search" | "eye" | "eyeoff" | "back" | "home" | "chat" | "ball" | "trophy" | "user" | "list" | "send" | "more" | "finger" | "check" | "ext" | "clock" | "users" | "copy" | "face" | "out" | "close" | "plus" | "up" | "down" | "chev" | "bank" | "info" | "shield" | "share" | "mark" | "auth";
+export type IconName = "share-ios" | "search" | "eye" | "eyeoff" | "back" | "home" | "chat" | "ball" | "trophy" | "user" | "list" | "send" | "more" | "finger" | "check" | "ext" | "clock" | "users" | "copy" | "face" | "out" | "close" | "plus" | "up" | "down" | "chev" | "bank" | "info" | "shield" | "share" | "mark" | "auth";
 
 const isApple = () => typeof navigator !== "undefined" && /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 0;
 

@@ -14,7 +14,8 @@
     "contract:e2e": "tsx scripts/e2e-testnet.ts",
     "api:e2e": "tsx scripts/api-e2e.ts",
     "agent:eval": "tsx scripts/agent-eval.ts",
-    "guard": "node scripts/guard.mjs"
+    "guard": "node scripts/guard.mjs",
+    "icons": "tsx scripts/icons.ts"
   },
   "devDependencies": {
     "@stellar/stellar-sdk": "17.4.0",
