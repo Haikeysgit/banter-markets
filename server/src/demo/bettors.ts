@@ -63,7 +63,7 @@ export class DemoBettors {
         const p = await this.d.chain.prepareBuy({ buyer: friend.accountAddress, onchainId: m.onchainId, side, amount, minShares: 0n });
         const entries = p.authEntries.map((e) => xdr.SorobanAuthorizationEntry.fromXDR(e, "base64"));
         const signed = signAt(entries, friend.accountAddress, friendKey(this.d.seed, friend.handle), p.expirationLedger).map((e) => e.toXDR("base64"));
-        await this.d.chain.submitBuy(signed, p.invocation, { userId: friend.id, system: true });
+        await this.d.chain.submitBuy(signed, p.invocation, { userId: friend.id, account: friend.accountAddress, system: true });
         this.sent.set(m.id, [...(this.sent.get(m.id) ?? []), { userId: friend.id, side }]);
       } catch (e) {
         (this.d.log ?? console.error)(`demo bet by ${friend.handle} failed`, e);

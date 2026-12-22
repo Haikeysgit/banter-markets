@@ -2,13 +2,14 @@
 import { Account, Asset, Keypair, Networks, Operation, type Transaction } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 
+import { OutcomeUnknownError } from "../src/chain/errors.js";
 import { Lane, LanePool, type LaneRpc } from "../src/chain/lanes.js";
 
 const op = () => Operation.payment({ destination: Keypair.random().publicKey(), asset: Asset.native(), amount: "1" });
 const fast = { firstCheckMs: 1, checkEveryMs: 1, timeoutMs: 200, retryMs: 1 };
 
 /** A network that lands each transaction after two checks and records what it was sent. */
-function network(over: { send?: (n: number) => string; status?: (n: number) => string } = {}) {
+function network(over: { send?: (n: number) => string; status?: (n: number) => string; ledgerTime?: () => number } = {}) {
   const sent: { source: string; seq: string }[] = [];
   const log = { reads: 0, inFlight: 0, most: 0, sent };
   const checks = new Map<string, number>();
@@ -25,7 +26,7 @@ function network(over: { send?: (n: number) => string; status?: (n: number) => s
       checks.set(hash, n);
       const status = over.status?.(n) ?? (n < 2 ? "NOT_FOUND" : "SUCCESS");
       if (status !== "NOT_FOUND") log.inFlight--;
-      return { status };
+      return { status, latestLedgerCloseTime: over.ledgerTime?.() ?? 0 };
     },
   };
   return { rpc: client as unknown as LaneRpc, log };
@@ -80,6 +81,52 @@ describe("one account's lane", () => {
     const go = (name: string, urgent = false) => l.send(op(), { simulate: false, urgent }).then(() => done.push(name));
     await Promise.all([go("running"), go("background 1"), go("background 2"), go("person", true)]);
     expect(done).toEqual(["running", "person", "background 1", "background 2"]);
+  });
+});
+
+describe("never claims to know what it doesn't", () => {
+  it("a_dropped_reply_is_followed_up_not_called_a_failure", async () => {
+    // The network took it, but the answer never reached us.
+    const n = network({
+      send: () => {
+        throw new Error("socket hang up");
+      },
+    });
+    const r = await lane(n).send(op(), { simulate: false });
+    expect(r.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(n.log.sent).toHaveLength(1);
+  });
+
+  it("the_hash_is_saved_before_anything_is_sent", async () => {
+    const n = network();
+    const saved: { hash: string; sentSoFar: number }[] = [];
+    const beforeSend = async (hash: string) => {
+      await new Promise((r) => setTimeout(r, 5));
+      saved.push({ hash, sentSoFar: n.log.sent.length });
+    };
+    await lane(n).send(op(), { simulate: false, beforeSend });
+    expect(saved).toEqual([{ hash: expect.stringMatching(/^[0-9a-f]{64}$/), sentSoFar: 0 }]);
+  });
+
+  it("nothing_is_sent_when_the_hash_cannot_be_saved", async () => {
+    const n = network();
+    const beforeSend = async () => {
+      throw new Error("database down");
+    };
+    await expect(lane(n).send(op(), { simulate: false, beforeSend })).rejects.toThrow("database down");
+    expect(n.log.sent).toHaveLength(0);
+  });
+
+  it("no_answer_in_time_is_unknown_not_failed", async () => {
+    const n = network({ status: () => "NOT_FOUND" });
+    await expect(lane(n).send(op(), { simulate: false })).rejects.toBeInstanceOf(OutcomeUnknownError);
+  });
+
+  it("past_its_time_limit_a_missing_transaction_is_certainly_dead", async () => {
+    const n = network({ status: () => "NOT_FOUND", ledgerTime: () => Math.floor(Date.now() / 1000) + 120 });
+    const e = await lane(n).send(op(), { simulate: false }).catch((x: Error) => x);
+    expect(e).not.toBeInstanceOf(OutcomeUnknownError);
+    expect((e as Error).message).toMatch(/expired/);
   });
 });
 

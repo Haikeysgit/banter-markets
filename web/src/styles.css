@@ -188,6 +188,7 @@ body[data-screen="landing"] .tabs,body[data-screen="chat"] .tabs{display:none}
 .warn{display:flex;gap:8px;margin-top:12px;font-size:12.5px;background:#F6EAD4;color:#7A4D0F;border-radius:12px;padding:9px 12px}
 .done{text-align:center;padding:12px 4px 4px}
 .done .ok{width:56px;height:56px;border-radius:50%;background:var(--yes-soft);color:var(--yes);display:grid;place-items:center;margin:4px auto 12px}
+.done .ok.wait{background:var(--sunk);color:var(--mute)}
 .done h2{font-size:20px;font-weight:800}
 .done p{color:var(--mute);font-size:14px;margin-top:4px}
 

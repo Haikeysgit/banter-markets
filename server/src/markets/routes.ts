@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { requireUser } from "../accounts/routes.js";
 import type { Db } from "../db/client.js";
 import type { Hub } from "../stream/hub.js";
-import { prepareWithdraw, submitWithdraw } from "../wallet/service.js";
+import { prepareWithdraw, submitWithdraw, withdrawResult } from "../wallet/service.js";
 import type { Provisioner } from "../accounts/provision.js";
 import { HttpError } from "../accounts/service.js";
 import { isMember } from "../circles/service.js";
@@ -56,12 +56,14 @@ export function marketRoutes(app: FastifyInstance, deps: { db: Db; chain: Market
 
   app.post("/api/bets/submit", async (req) => submitBet(db, chain, await user(req), (req.body ?? {}) as any, now(), req.ip));
 
-  /** The final word on a bet that was accepted but hadn't confirmed yet: waits for it. */
+  /** The final word on a bet that hadn't confirmed yet: waits a while, or says it's still checking. */
   app.get<{ Params: { id: string } }>("/api/bets/:id", async (req) => betResult(db, await user(req), req.params.id));
 
   app.post("/api/wallet/withdraw/prepare", async (req) => prepareWithdraw(db, chain, await holder(req), (req.body ?? {}) as any, now()));
 
   app.post("/api/wallet/withdraw/submit", async (req) => submitWithdraw(db, chain, await user(req), (req.body ?? {}) as any, now(), req.ip));
+
+  app.get<{ Params: { id: string } }>("/api/wallet/withdraw/:id", async (req) => withdrawResult(db, await user(req), req.params.id));
 
   app.get<{ Querystring: { cursor?: string } }>("/api/ledger", async (req) => ledger(db, await user(req), req.query.cursor));
 }

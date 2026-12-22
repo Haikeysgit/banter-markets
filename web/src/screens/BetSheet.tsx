@@ -6,9 +6,10 @@ import { Icon } from "../icons";
 import { ApiError, api, type MarketCard, type Prepared, type Quote } from "../lib/api";
 import { keys, useBalance, useConfig, useMe } from "../lib/data";
 import { cents, formatUsd, parseAmount, percent } from "../lib/money";
+import { UnsureError, settle, type Signed } from "../lib/settle";
 import { signBet, signerFor } from "../lib/wallet";
 
-type Phase = { kind: "form" } | { kind: "signing" } | { kind: "moved"; was: bigint; now: bigint } | { kind: "placed"; least: bigint; tx: string } | { kind: "done"; paid: bigint; quoted: bigint; tx: string };
+type Phase = { kind: "form" } | { kind: "signing" } | { kind: "sending" } | { kind: "unsure"; signed: Signed; least: bigint; quoted: bigint } | { kind: "moved"; was: bigint; now: bigint } | { kind: "placed"; least: bigint; tx: string } | { kind: "done"; paid: bigint; quoted: bigint; tx: string };
 
 /** Place a bet: the payout is quoted live, frozen on Confirm, and locked when the bet lands. */
 export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "yes" | "no" } | null; onClose: () => void }) {
@@ -76,33 +77,53 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
     const frozen = payout; // the quote freezes on Confirm
     setErr(null);
     setPhase({ kind: "signing" });
-    // Once the bet is sent, the sheet may be closed or on another market when it confirms.
-    let sent = false;
-    const here = () => showing.current === m.id;
+    let signed: Signed;
+    let least: bigint;
     try {
       const prepared = await api<Prepared>("/bets/prepare", { body: { marketId: m.id, side, amount: stake.toString() } });
       const signedAuth = await signBet(prepared, { account: me.data.user.accountAddress, markets: cfg.data.markets, token: cfg.data.token, side, amount: stake }, signerFor(me.data.user));
-      const first = await api<{ id: string; hash: string; shares: string | null }>("/bets/submit", { body: { marketId: m.id, signedAuth, invocation: prepared.invocation } });
-      let shares = first.shares;
-      if (shares === null) {
+      signed = { signedAuth, invocation: prepared.invocation };
+      least = BigInt(prepared.minShares);
+    } catch (e) {
+      if (e instanceof ApiError && e.extra.code === "odds_moved") return oddsMoved(e, frozen);
+      setErr((e as Error)?.name === "NotAllowedError" ? "Cancelled on your device. Nothing was charged." : (e as Error).message);
+      return setPhase({ kind: "form" });
+    }
+    await send(signed, least, frozen);
+  };
+
+  const oddsMoved = (e: ApiError, was: bigint) => {
+    setPhase({ kind: "moved", was, now: BigInt(String(e.extra.newQuote)) });
+    if (quote) setPriced({ key, q: { ...quote, shares: String(e.extra.newQuote) } });
+  };
+
+  /** Send a signed bet, or ask again about the same one: it can only ever be charged once. */
+  const send = async (signed: Signed, least: bigint, frozen: bigint) => {
+    if (!cfg.data) return;
+    const explorer = cfg.data.explorer;
+    setErr(null);
+    setPhase({ kind: "sending" });
+    // The sheet may be closed, or on another market, by the time it confirms.
+    const here = () => showing.current === m.id;
+    try {
+      type BetReply = { id: string; hash: string | null; shares: string | null };
+      const res = await settle<BetReply>("/bets/submit", signed, {
+        check: (id) => `/bets/${id}`,
+        done: (r) => r.shares !== null,
         // Stellar has it; the exact payout is locked when it confirms, a few seconds from now.
-        sent = true;
-        setPhase({ kind: "placed", least: BigInt(prepared.minShares), tx: cfg.data.explorer + first.hash });
-        shares = (await api<{ shares: string }>(`/bets/${first.id}`)).shares;
-      }
-      const res = { hash: first.hash, shares };
+        onAccepted: (r) => here() && setPhase({ kind: "placed", least, tx: explorer + r.hash }),
+      });
       await Promise.all([qc.invalidateQueries({ queryKey: keys.balance }), qc.invalidateQueries({ queryKey: keys.me }), qc.invalidateQueries({ queryKey: keys.ledger })]);
       if (m.circleId) qc.invalidateQueries({ queryKey: keys.markets(m.circleId) });
-      if (here()) setPhase({ kind: "done", paid: BigInt(res.shares), quoted: frozen, tx: cfg.data.explorer + res.hash });
+      if (here()) setPhase({ kind: "done", paid: BigInt(res.shares!), quoted: frozen, tx: explorer + res.hash });
     } catch (e) {
-      if (sent && !here()) return toast(`Your bet didn't go through: ${(e as Error).message}`);
-      if (e instanceof ApiError && e.extra.code === "odds_moved") {
-        setPhase({ kind: "moved", was: frozen, now: BigInt(String(e.extra.newQuote)) });
-        if (quote) setPriced({ key, q: { ...quote, shares: String(e.extra.newQuote) } });
-        return;
+      if (e instanceof UnsureError) {
+        if (here()) return setPhase({ kind: "unsure", signed, least, quoted: frozen });
+        return toast("We couldn't confirm your last bet yet. Check your activity before betting again.");
       }
-      const name = (e as Error)?.name;
-      setErr(name === "NotAllowedError" ? "Cancelled on your device. Nothing was charged." : (e as Error).message);
+      if (!here()) return toast(`Your bet didn't go through: ${(e as Error).message}`);
+      if (e instanceof ApiError && e.extra.code === "odds_moved") return oddsMoved(e, frozen);
+      setErr((e as Error).message);
       setPhase({ kind: "form" });
     }
   };
@@ -141,6 +162,20 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
           </p>
           <button className="btn ghost block" style={{ marginTop: 16 }} type="button" onClick={onClose}>
             Back to chat
+          </button>
+        </div>
+      ) : phase.kind === "unsure" ? (
+        <div className="done" aria-live="polite">
+          <div className="ok wait">
+            <Icon name="info" size={26} />
+          </div>
+          <h2 className="done-h">Still checking.</h2>
+          <p>We haven't heard back about your {formatUsd(stake)} bet, so it may have gone in. Checking again can't charge you twice.</p>
+          <button className="btn primary block" style={{ marginTop: 16 }} type="button" onClick={() => send(phase.signed, phase.least, phase.quoted)}>
+            Check again
+          </button>
+          <button className="btn ghost block" style={{ marginTop: 8 }} type="button" onClick={onClose}>
+            Close
           </button>
         </div>
       ) : (
@@ -221,9 +256,9 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
               {err}
             </p>
           )}
-          <button className="btn primary block" style={{ marginTop: 16 }} type="button" disabled={!!problem || payout === undefined || phase.kind === "signing"} onClick={confirm}>
+          <button className="btn primary block" style={{ marginTop: 16 }} type="button" disabled={!!problem || payout === undefined || phase.kind === "signing" || phase.kind === "sending"} onClick={confirm}>
             <Icon name="auth" />
-            {phase.kind === "signing" ? (me.data?.user.signerKind === "demo" ? "Placing your bet…" : "Confirm on your device…") : phase.kind === "moved" ? "Bet at the new price" : "Confirm bet"}
+            {phase.kind === "sending" || (phase.kind === "signing" && me.data?.user.signerKind === "demo") ? "Placing your bet…" : phase.kind === "signing" ? "Confirm on your device…" : phase.kind === "moved" ? "Bet at the new price" : "Confirm bet"}
           </button>
         </>
       )}

@@ -42,7 +42,7 @@ const app = buildApp({
     quote: (id, side, amount) => onchain.quote(ctx, id, side, amount),
     priceBps: (id) => onchain.priceBps(ctx, id),
     prepareBuy: (p) => onchain.prepareBuy(ctx, p),
-    submitBuy: (a, i, c) => onchain.submitBuy(ctx, a, i, c),
+    submitBuy: (a, i, c, hooks) => onchain.submitBuy(ctx, a, i, c, hooks),
     balanceOf: async (a) => BigInt(scValToNative(await simulateRead(keys.sponsor.publicKey(), call(dep.usdc, "balance", [new Address(a).toScVal()])))),
   },
 });

@@ -7,6 +7,7 @@ import { ApiError, api, type Prepared } from "../lib/api";
 import { keys, useBalance, useConfig, useMe } from "../lib/data";
 import { formatUsd, parseAmount, toInput } from "../lib/money";
 import { checkWithdrawEntries, signEntries } from "../lib/sign";
+import { UnsureError, settle, type Signed } from "../lib/settle";
 import { signerFor } from "../lib/wallet";
 
 export type MoneyPane = "add" | "withdraw" | "receive";
@@ -155,7 +156,9 @@ function Withdraw({ onDone }: { onDone: (d: Done) => void }) {
   const [hidden] = useBalanceHidden();
   const [amount, setAmount] = useState("20");
   const [to, setTo] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"signing" | "sending" | null>(null);
+  /** Signed and sent, with no answer yet: only this same one may be sent again. */
+  const [unsure, setUnsure] = useState<{ signed: Signed; to: string; amount: bigint } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const parsed = parseAmount(amount);
   const stroops = "stroops" in parsed ? parsed.stroops : 0n;
@@ -169,22 +172,55 @@ function Withdraw({ onDone }: { onDone: (d: Done) => void }) {
 
   const go = async () => {
     if (!me.data || !cfg.data) return;
-    setBusy(true);
+    setBusy("signing");
     setErr(null);
     try {
       const p = await api<Prepared>("/wallet/withdraw/prepare", { body: { to: dest, amount: stroops.toString() } });
       const entries = checkWithdrawEntries(p.authEntries, { account: me.data.user.accountAddress, token: cfg.data.token, to: dest, amount: stroops });
       const signedAuth = await signEntries(entries, me.data.user.accountAddress, signerFor(me.data.user), p.expirationLedger);
-      const r = await api<{ hash: string }>("/wallet/withdraw/submit", { body: { signedAuth, invocation: p.invocation } });
-      await Promise.all([qc.invalidateQueries({ queryKey: keys.balance }), qc.invalidateQueries({ queryKey: keys.me }), qc.invalidateQueries({ queryKey: keys.ledger })]);
-      onDone({ title: `${formatUsd(stroops)} sent`, line: `On its way to ${dest.slice(0, 4)}…${dest.slice(-4)}.`, tx: cfg.data.explorer + r.hash });
+      await send({ signedAuth, invocation: p.invocation }, dest, stroops);
     } catch (e) {
       const name = (e as Error)?.name;
       setErr(name === "NotAllowedError" ? "Cancelled on your device. Nothing was sent." : (e as Error).message);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
+
+  /** Send a signed withdrawal, or ask again about the same one: it can only ever go out once. */
+  const send = async (signed: Signed, to: string, amount: bigint) => {
+    setBusy("sending");
+    setErr(null);
+    try {
+      const r = await settle<{ id: string; hash: string | null; done: boolean }>("/wallet/withdraw/submit", signed, { check: (id) => `/wallet/withdraw/${id}`, done: (x) => x.done });
+      setUnsure(null);
+      await Promise.all([qc.invalidateQueries({ queryKey: keys.balance }), qc.invalidateQueries({ queryKey: keys.me }), qc.invalidateQueries({ queryKey: keys.ledger })]);
+      onDone({ title: `${formatUsd(amount)} sent`, line: `It's with ${to.slice(0, 4)}…${to.slice(-4)}.`, tx: cfg.data && cfg.data.explorer + r.hash });
+    } catch (e) {
+      if (e instanceof UnsureError) return setUnsure({ signed, to, amount });
+      setUnsure(null);
+      setErr((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (unsure) {
+    return (
+      <div className="done" aria-live="polite">
+        <div className="ok wait">
+          <Icon name="info" size={26} />
+        </div>
+        <h2 id="money-title">Still checking</h2>
+        <p>
+          We haven't heard back about your {formatUsd(unsure.amount)} to {unsure.to.slice(0, 4)}…{unsure.to.slice(-4)}, so it may have gone out. Checking again can't send it twice.
+        </p>
+        <button className="btn primary block" style={{ marginTop: 16 }} type="button" disabled={!!busy} onClick={() => send(unsure.signed, unsure.to, unsure.amount)}>
+          {busy ? "Checking…" : "Check again"}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -232,9 +268,9 @@ function Withdraw({ onDone }: { onDone: (d: Done) => void }) {
           {problem ?? err}
         </p>
       )}
-      <button className="btn primary block" style={{ marginTop: 16 }} type="button" disabled={busy || !!problem || !dest || stroops <= 0n} onClick={go}>
+      <button className="btn primary block" style={{ marginTop: 16 }} type="button" disabled={!!busy || !!problem || !dest || stroops <= 0n} onClick={go}>
         <Icon name="auth" />
-        {busy ? "Confirm on your device…" : "Withdraw"}
+        {busy === "sending" ? "Sending…" : busy ? "Confirm on your device…" : "Withdraw"}
       </button>
     </>
   );

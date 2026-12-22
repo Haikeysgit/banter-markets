@@ -43,10 +43,10 @@ async function harness() {
     async prepareBuy() {
       return { authEntries: ["AAAA"], invocation: "BBBB", expirationLedger: 1060 };
     },
-    async submitBuy(signedAuth, _inv, _caller, onSent) {
+    async submitBuy(signedAuth, _inv, _caller, hooks) {
       state.submits++;
       if (state.slow) {
-        onSent?.("accepted");
+        hooks?.onSent?.("accepted");
         await state.slow;
         if (state.fails) throw new Error("tx accepted failed on-chain");
       }

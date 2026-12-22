@@ -89,6 +89,28 @@ test("bet_sheet_shows_locked_payout_equal_to_event_shares", async ({ browser }) 
   await expect(a.page.locator(".mine").last()).toContainText(`YES $10.00 · pays ${quoted}`);
 });
 
+test("a_dropped_connection_never_charges_twice", async ({ browser }) => {
+  const a = await newUser(browser, "ada");
+  await newCircle(a.page, "Bad Network");
+  await liveMarket(a.page);
+  // The first bet reaches the server, but its answer never comes back to the phone.
+  let sends = 0;
+  await a.page.route("**/api/bets/submit", async (r) => {
+    if (sends++ > 0) return r.continue();
+    await r.fetch();
+    await r.abort("connectionreset");
+  });
+  await a.page.getByRole("button", { name: /^Yes/ }).last().click();
+  await expect(a.page.locator(".win b")).toHaveText(/^\$\d+\.\d\d$/);
+  await a.page.getByRole("button", { name: "Confirm bet" }).click();
+  await expect(a.page.getByText("You're in.")).toBeVisible({ timeout: 15_000 });
+  expect(sends).toBe(2);
+  await a.page.getByRole("button", { name: "Back to chat" }).click();
+  await expect(a.page.locator(".mine").last()).toContainText("YES $10.00");
+  await a.page.goto("/");
+  await expect(a.page.getByText("$990.00").first()).toBeVisible();
+});
+
 test("create_race_shows_one_card", async ({ browser }) => {
   const a = await newUser(browser, "ada");
   const { link, url } = await newCircle(a.page, "Race Day");

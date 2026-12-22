@@ -5,6 +5,8 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly extra: Record<string, unknown> = {},
+    /** Our own server said this, rather than something on the way to it. */
+    readonly answered = true,
   ) {
     super(message);
   }
@@ -21,7 +23,7 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const { error, ...extra } = data as { error?: string };
-    throw new ApiError(res.status, error ?? "Something went wrong. Try again.", extra);
+    throw new ApiError(res.status, error ?? "Something went wrong. Try again.", extra, !!error);
   }
   return data as T;
 }

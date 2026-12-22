@@ -5,8 +5,8 @@ import { Address, Keypair, nativeToScVal, rpc, scValToNative, xdr } from "@stell
 import { call, invokeAs, sendAs } from "./invoke.js";
 import { buildSimTx, server as defaultRpc, simulateRead } from "./network.js";
 import { ContractCallError } from "./errors.js";
-import type { LanePool } from "./lanes.js";
-import { SponsorGuard, submitSponsored, type Allow, type Caller } from "./sponsor.js";
+import type { LanePool, SendHooks } from "./lanes.js";
+import { SponsorGuard, submitSponsored, type Allow, type Signer } from "./sponsor.js";
 
 export type Side = "yes" | "no";
 export type Outcome = "yes" | "no" | "void";
@@ -90,17 +90,29 @@ export async function prepareTransfer(
 }
 
 /** Pay for and submit a signed transfer (withdrawal). */
-export async function submitTransfer(ctx: ChainCtx, signedAuth: string[], invocation: string, caller: Caller): Promise<{ hash: string }> {
+export async function submitTransfer(ctx: ChainCtx, signedAuth: string[], invocation: string, caller: Signer, hooks?: SendHooks): Promise<{ hash: string }> {
   const fn = xdr.HostFunction.fromXDR(invocation, "base64");
-  const sent = await submitSponsored({ sponsor: ctx.sponsor, allow: ctx.allow, guard: ctx.guard, pool: ctx.pool }, signedAuth, fn, caller);
+  const sent = await submitSponsored({ sponsor: ctx.sponsor, allow: ctx.allow, guard: ctx.guard, pool: ctx.pool }, signedAuth, fn, caller, hooks);
   return { hash: sent.hash };
 }
 
 /** Pay for and submit a signed bet. The shares returned are the locked payout. */
-export async function submitBuy(ctx: ChainCtx, signedAuth: string[], invocation: string, caller: Caller, onSent?: (hash: string) => void): Promise<{ hash: string; shares: bigint }> {
+export async function submitBuy(ctx: ChainCtx, signedAuth: string[], invocation: string, caller: Signer, hooks?: SendHooks): Promise<{ hash: string; shares: bigint }> {
   const fn = xdr.HostFunction.fromXDR(invocation, "base64");
-  const sent = await submitSponsored({ sponsor: ctx.sponsor, allow: ctx.allow, guard: ctx.guard, pool: ctx.pool }, signedAuth, fn, caller, onSent);
+  const sent = await submitSponsored({ sponsor: ctx.sponsor, allow: ctx.allow, guard: ctx.guard, pool: ctx.pool }, signedAuth, fn, caller, hooks);
   return { hash: sent.hash, shares: sent.returnValue ? decodeI128(sent.returnValue) : 0n };
+}
+
+/** What became of a transaction we sent earlier, by its hash. */
+export async function txOutcome(ctx: ChainCtx, hash: string) {
+  const res = await (ctx.rpc ?? defaultRpc).getTransaction(hash);
+  if (res.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+    const v = res.returnValue;
+    return { status: "success" as const, shares: v?.type === "scvI128" ? decodeI128(v) : undefined };
+  }
+  if (res.status === rpc.Api.GetTransactionStatus.FAILED) return { status: "failed" as const };
+  const at = (seconds: number | string) => new Date(Number(seconds) * 1000);
+  return { status: "missing" as const, ledgerTime: at(res.latestLedgerCloseTime), from: at(res.oldestLedgerCloseTime) };
 }
 
 export async function resolveOnChain(ctx: ChainCtx, onchainId: Buffer, outcome: Outcome, evidenceHash: Buffer): Promise<string> {

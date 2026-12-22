@@ -14,6 +14,7 @@ import * as onchain from "./chain/markets.js";
 import { LanePool } from "./chain/lanes.js";
 import { friendbot, laneFor, simulateRead } from "./chain/network.js";
 import type { MarketsChain } from "./markets/service.js";
+import { reconcile } from "./markets/submissions.js";
 import { ACCOUNT_WASM_HASH, deployWallet, walletAddress, walletSigner } from "./chain/smartAccount.js";
 import { SponsorGuard } from "./chain/sponsor.js";
 import { scValToNative } from "@stellar/stellar-sdk";
@@ -79,8 +80,8 @@ const indexer = new Indexer({
   log: (m, e) => console.error(m, e),
 });
 /** Send a bet, and have its market card updated the moment it lands. */
-const submitBuy: MarketsChain["submitBuy"] = async (auth, inv, caller, onSent) => {
-  const res = await onchain.submitBuy(ctx, auth, inv, caller, onSent);
+const submitBuy: MarketsChain["submitBuy"] = async (auth, inv, caller, hooks) => {
+  const res = await onchain.submitBuy(ctx, auth, inv, caller, hooks);
   indexer.kick();
   return res;
 };
@@ -188,13 +189,15 @@ const app = buildApp({
     prepareBuy: (p) => onchain.prepareBuy(ctx, p),
     submitBuy,
     prepareTransfer: (t) => onchain.prepareTransfer({ ...ctx, token: deployment.usdc }, t),
-    submitTransfer: (auth, inv, caller) => onchain.submitTransfer(ctx, auth, inv, caller),
+    submitTransfer: (auth, inv, caller, hooks) => onchain.submitTransfer(ctx, auth, inv, caller, hooks),
+    txOutcome: (hash) => onchain.txOutcome(ctx, hash),
     balanceOf: async (address) => BigInt(scValToNative(await simulateRead(keys.sponsor.publicKey(), call(deployment.usdc, "balance", [new Address(address).toScVal()])))),
   },
   chain: {
     planWallet(signer, caller) {
-      // Wallet creation is sponsored, so it shares the sponsor's per-IP budget.
-      if (!ctx.guard.take({ ip: caller?.ip ?? "unknown" })) throw new HttpError(429, "Too many new wallets from here. Try again in an hour.");
+      // Wallet creation is sponsored too, with a budget of its own.
+      const who = { ip: caller?.ip, newWallet: true };
+      if (!ctx.guard.take(who)) throw new HttpError(429, `Too many new accounts from your network. Try again in ${Math.ceil(ctx.guard.waitMs(who) / 60_000)} min.`);
       return walletAddress(keys.sponsor.publicKey(), walletSigner(signer));
     },
     createWallet: async (signer) => (await deployWallet(keys.sponsor, walletSigner(signer), (op) => sendAs(ctx.pool!, keys.sponsor, op, { urgent: true }))).address,
@@ -212,6 +215,11 @@ const app = buildApp({
 await app.listen({ port: config.port, host: "0.0.0.0" });
 
 indexer.start();
+
+// Bets and withdrawals cut off by a restart or a silent network: ask Stellar what became of them.
+const settleLoose = () => void reconcile(db, { txOutcome: (hash) => onchain.txOutcome(ctx, hash) }, new Date()).catch((e) => console.error("settling loose transactions failed", e));
+settleLoose();
+setInterval(settleLoose, 15_000);
 
 // Naira estimate from the street rate, every 30 minutes.
 new FxWorker({ db, hub, now: () => new Date() }).start();

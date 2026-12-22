@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 
 import type { Chain } from "../accounts/service.js";
+import type { SendHooks } from "../chain/lanes.js";
 import type { SignerInput } from "../accounts/signers.js";
 import type { Db } from "../db/client.js";
 import { bets, markets, payouts, users } from "../db/schema.js";
@@ -120,7 +121,7 @@ export class FakeChain implements MarketsChain {
     return { authEntries: [entryFor(b.buyer, call(E2E_MARKETS, "buy", args, [transfer]))], invocation: fn.toXDR("base64"), expirationLedger: 1_000_000 };
   }
 
-  async submitBuy(signedAuth: string[], invocation: string, _caller?: unknown, onSent?: (hash: string) => void) {
+  async submitBuy(signedAuth: string[], invocation: string, _caller?: unknown, hooks?: SendHooks) {
     assertSigned(signedAuth);
     const fn = xdr.HostFunction.fromXDR(invocation, "base64");
     if (fn.type !== "hostFunctionTypeInvokeContract") throw new Error("fake chain: not a call");
@@ -134,8 +135,9 @@ export class FakeChain implements MarketsChain {
     this.pools.set(Buffer.from(id).toString("hex"), next);
     this.balances.set(buyer, bal - amount);
     const hash = this.nextHash();
-    if (onSent) {
-      onSent(hash); // accepted now, confirmed a little later
+    if (hooks) {
+      await hooks.beforeSend?.(hash);
+      hooks.onSent?.(hash); // accepted now, confirmed a little later
       await new Promise((r) => setTimeout(r, 400));
     }
     await this.index(id, buyer, side, amount, shares, hash);

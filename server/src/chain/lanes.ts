@@ -4,18 +4,25 @@
 // remembers the sequence number; a pool spreads sponsored calls (bets) over several accounts.
 import { Account, BASE_FEE, TransactionBuilder, rpc, xdr, type Keypair, type Transaction } from "@stellar/stellar-sdk";
 
-import { ContractCallError } from "./errors.js";
+import { ContractCallError, OutcomeUnknownError } from "./errors.js";
 
 export type LaneRpc = Pick<rpc.Server, "getAccount" | "simulateTransaction" | "sendTransaction" | "getTransaction">;
 export type Landed = { hash: string; result: rpc.Api.GetSuccessfulTransactionResponse };
-export type SendOpts = {
-  /** Contract calls are simulated for fees and footprint; classic operations aren't. */
-  simulate?: boolean;
+export type SendHooks = {
+  /** Called with the hash and awaited before anything is sent, so it can always be looked up. */
+  beforeSend?: (hash: string) => void | Promise<void>;
   /** Called the moment the network accepts it, a few seconds before it lands. */
   onSent?: (hash: string) => void;
+};
+export type SendOpts = SendHooks & {
+  /** Contract calls are simulated for fees and footprint; classic operations aren't. */
+  simulate?: boolean;
   /** Someone is waiting on screen: go ahead of background work. */
   urgent?: boolean;
 };
+
+/** Seconds a transaction stays valid once built. */
+const TX_LIFE_S = 60;
 
 export type LaneTiming = { firstCheckMs?: number; checkEveryMs?: number; timeoutMs?: number; retryMs?: number };
 
@@ -69,15 +76,18 @@ export class Lane {
       const pk = this.key.publicKey();
       this.seq ??= (await this.rpc.getAccount(pk)).sequenceNumber();
       const account = new Account(pk, this.seq);
-      let tx: Transaction = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: this.passphrase }).addOperation(op).setTimeout(60).build();
+      let tx: Transaction = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: this.passphrase }).addOperation(op).setTimeout(TX_LIFE_S).build();
       if (o.simulate !== false) {
         const sim = await this.rpc.simulateTransaction(tx);
         if (rpc.Api.isSimulationError(sim)) throw new ContractCallError(sim.error); // nothing was sent
         tx = rpc.assembleTransaction(TransactionBuilder.fromXDR(tx.toXDR(), this.passphrase) as Transaction, sim).build();
       }
       tx.sign(this.key);
-      const sent = await this.rpc.sendTransaction(tx);
-      if (sent.status === "TRY_AGAIN_LATER" || sent.status === "ERROR") {
+      const hash = Buffer.from(tx.hash()).toString("hex");
+      await o.beforeSend?.(hash);
+      // If the reply gets lost, the network may well have it: follow it up like one it accepted.
+      const sent = await this.rpc.sendTransaction(tx).catch(() => undefined);
+      if (sent?.status === "TRY_AGAIN_LATER" || sent?.status === "ERROR") {
         // Not accepted, so nothing can land: read the sequence number again and retry.
         this.seq = undefined;
         if (attempt >= 3) throw new Error(`the network rejected the transaction (${sent.status}: ${sent.errorResult?.toXDR("base64") ?? "busy"})`);
@@ -86,22 +96,28 @@ export class Lane {
       }
       // PENDING or DUPLICATE: it's in. From here a retry could send it twice, so only wait.
       this.seq = account.sequenceNumber();
-      o.onSent?.(sent.hash);
-      return await this.land(sent.hash);
+      if (sent) o.onSent?.(sent.hash);
+      return await this.land(sent?.hash ?? hash, Number(tx.timeBounds?.maxTime));
     }
   }
 
-  private async land(hash: string): Promise<Landed> {
-    const deadline = Date.now() + (this.t.timeoutMs ?? 60_000);
+  private async land(hash: string, validUntil: number): Promise<Landed> {
+    const deadline = Date.now() + (this.t.timeoutMs ?? 90_000); // outlasts the transaction itself
+    let expired = false;
     await new Promise((r) => setTimeout(r, this.t.firstCheckMs ?? 1_500)); // it never lands sooner
     while (Date.now() < deadline) {
       const res = await this.rpc.getTransaction(hash).catch(() => undefined); // a dropped check isn't a failed transaction
       if (res?.status === rpc.Api.GetTransactionStatus.SUCCESS) return { hash, result: res };
       if (res?.status === rpc.Api.GetTransactionStatus.FAILED) throw new Error(`tx ${hash} failed on-chain`);
+      // The ledger is past its time limit and doesn't have it: it can never land now.
+      if (res && Number(res.latestLedgerCloseTime) > validUntil) {
+        expired = true;
+        break;
+      }
       await new Promise((r) => setTimeout(r, this.t.checkEveryMs ?? 400));
     }
     this.seq = undefined; // it may never land, which would leave our count one ahead
-    throw new Error(`tx ${hash} not included after ${Math.round((this.t.timeoutMs ?? 60_000) / 1000)} s`);
+    throw expired ? new Error(`tx ${hash} expired before the network included it`) : new OutcomeUnknownError(hash);
   }
 }
 

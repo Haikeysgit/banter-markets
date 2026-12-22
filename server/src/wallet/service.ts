@@ -2,19 +2,17 @@
 // the user's device and paid for by the sponsor. Checked like bets: strict amount, balance, the
 // shared daily limit, and one result per signature however many times it is resubmitted.
 import { StrKey } from "@stellar/stellar-sdk";
-import { and, desc, eq } from "drizzle-orm";
-import { createHash } from "node:crypto";
 
 import { HttpError } from "../accounts/service.js";
+import { ContractCallError, SponsorRefused } from "../chain/errors.js";
 import type { Db } from "../db/client.js";
 import { users, withdrawals } from "../db/schema.js";
-import { checkDailyLimit, type MarketsChain } from "../markets/service.js";
-import { usd } from "../markets/service.js";
+import { checkDailyLimit, refused, usd, type MarketsChain } from "../markets/service.js";
+import { invocationHash, withdrawalLedger, type Settled } from "../markets/submissions.js";
 
 type User = typeof users.$inferSelect;
 
 const STROOPS = /^[1-9]\d{0,18}$/;
-const invHash = (inv: string) => createHash("sha256").update(inv).digest("hex");
 const isStellarAddress = (a: string) => StrKey.isValidEd25519PublicKey(a) || StrKey.isValidContract(a);
 
 function transferChain(chain: MarketsChain) {
@@ -31,58 +29,33 @@ export async function prepareWithdraw(db: Db, chain: MarketsChain, user: User, b
   await checkDailyLimit(db, user, amount, now);
   const balance = await chain.balanceOf(user.accountAddress);
   if (amount > balance) throw new HttpError(400, `You have ${usd(balance)}. Withdraw that or less.`);
-  const prepared = await transferChain(chain).prepare.call(chain, { from: user.accountAddress, to, amount });
-  await db.insert(withdrawals).values({ userId: user.id, toAddress: to, amount, invocationHash: invHash(prepared.invocation), createdAt: now });
+  const prepared = await transferChain(chain).prepare.call(chain, { from: user.accountAddress, to, amount }).catch((e) => {
+    // The balance was checked above, so what's left is the receiving end: a G address must have
+    // agreed to hold this token first.
+    if (e instanceof ContractCallError) throw new HttpError(400, "That address can't receive test USD yet. Its owner has to add the TUSD token to it first.");
+    throw e;
+  });
+  await db.insert(withdrawals).values({ userId: user.id, toAddress: to, amount, invocationHash: invocationHash(prepared.invocation), createdAt: now });
   return prepared;
 }
 
-async function waitForResult(db: Db, authKey: string) {
-  for (let i = 0; i < 1400; i++) {
-    const [w] = await db.select().from(withdrawals).where(eq(withdrawals.authKey, authKey));
-    if (!w) break;
-    if (w.status === "done") return { hash: w.txHash! };
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  throw new HttpError(409, "That withdrawal didn't go through. Try again.");
+const answer = (s: Settled) => ({ id: s.id, hash: s.hash, done: s.done });
+
+/** Has it arrived? `done: false` means still checking. */
+export async function withdrawResult(db: Db, user: User, id: string) {
+  return answer(await withdrawalLedger.result(db, user.id, id));
 }
 
 export async function submitWithdraw(db: Db, chain: MarketsChain, user: User, body: { signedAuth: unknown; invocation: unknown }, now: Date, ip?: string) {
-  const { signedAuth, invocation } = body;
-  if (!Array.isArray(signedAuth) || !signedAuth.length || !signedAuth.every((a) => typeof a === "string") || typeof invocation !== "string") {
-    throw new HttpError(400, "Signed withdrawal is missing.");
-  }
-  const authKey = createHash("sha256").update(JSON.stringify(signedAuth)).update(invocation).digest("hex");
-  const [existing] = await db.select().from(withdrawals).where(eq(withdrawals.authKey, authKey));
-  if (existing) return waitForResult(db, authKey);
-
-  const [prepared] = await db
-    .select()
-    .from(withdrawals)
-    .where(and(eq(withdrawals.userId, user.id), eq(withdrawals.invocationHash, invHash(invocation)), eq(withdrawals.status, "prepared")))
-    .orderBy(desc(withdrawals.createdAt))
-    .limit(1);
-  if (!prepared) throw new HttpError(400, "Prepare the withdrawal first.");
-  await checkDailyLimit(db, user, prepared.amount, now);
-
-  let claimed: { id: string }[];
-  try {
-    claimed = await db
-      .update(withdrawals)
-      .set({ status: "submitting", authKey })
-      .where(and(eq(withdrawals.id, prepared.id), eq(withdrawals.status, "prepared")))
-      .returning({ id: withdrawals.id });
-  } catch {
-    claimed = [];
-  }
-  if (!claimed.length) return waitForResult(db, authKey);
-
-  try {
-    const res = await transferChain(chain).submit.call(chain, signedAuth as string[], invocation, { userId: user.id, ip });
-    await db.update(withdrawals).set({ status: "done", txHash: res.hash }).where(eq(withdrawals.id, prepared.id));
-    return { hash: res.hash };
-  } catch (e) {
-    await db.update(withdrawals).set({ status: "prepared", authKey: null }).where(eq(withdrawals.id, prepared.id));
-    if (e instanceof HttpError) throw e;
-    throw new HttpError(502, "The network didn't take the withdrawal. Nothing was sent; try again.");
-  }
+  const s = await withdrawalLedger.submit(db, user.id, body, {
+    check: (tx, fresh, w) => checkDailyLimit(tx, fresh, w.amount, now),
+    send: (_w, signedAuth, invocation, hooks) => transferChain(chain).submit.call(chain, signedAuth, invocation, { userId: user.id, account: user.accountAddress, ip }, hooks),
+    explain: (_w, e) => {
+      if (e instanceof HttpError) return e;
+      if (e instanceof SponsorRefused) return refused(e);
+      console.error("withdrawal failed", e);
+      return new HttpError(502, "The network didn't take the withdrawal. Nothing was sent; try again.");
+    },
+  });
+  return answer(s);
 }
