@@ -234,3 +234,40 @@ test("an_old_payout_is_never_shown_for_a_new_amount", async ({ browser }) => {
   await expect(payout).toContainText("$1", { timeout: 5_000 });
   await expect(confirm).toBeEnabled();
 });
+
+test("group_info_scrolls_and_puts_you_and_the_owner_first", async ({ browser }) => {
+  // 2026-12-22: with 19 members the list ran off the screen and couldn't be scrolled.
+  const a = await newUser(browser, "owner");
+  const { link, url } = await newCircle(a.page, "Big Circle");
+  const code = new URL(link).pathname.split("/").pop();
+  for (let i = 0; i < 11; i++) {
+    const b = await newUser(browser, `m${i}`);
+    await expect(b.page).toHaveURL(/\/home/); // signed up
+    expect((await b.page.request.post(`/api/circles/join`, { data: { inviteCode: code } })).ok()).toBe(true);
+    await b.page.context().close();
+  }
+  await a.page.setViewportSize({ width: 390, height: 640 });
+  await a.page.goto(url);
+  await a.page.getByRole("button", { name: "Group info" }).last().click();
+  const panel = a.page.getByRole("dialog", { name: "Group info" });
+  const rows = panel.locator(".gi-list li");
+  await expect(rows).toHaveCount(8);
+  await expect(rows.first()).toContainText("You");
+  await expect(rows.first()).toContainText("Owner");
+  await panel.getByRole("button", { name: "View all (4 more)" }).click();
+  await expect(rows).toHaveCount(12);
+  // The last thing in the panel can be reached, and the panel never outgrows the screen.
+  await panel.getByRole("button", { name: "Leave group" }).scrollIntoViewIfNeeded();
+  await expect(panel.getByRole("button", { name: "Leave group" })).toBeInViewport();
+  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(640);
+  // Search, then remove someone, with a confirmation.
+  await panel.getByRole("button", { name: "Search" }).click();
+  await panel.getByLabel("Search members").fill("m10");
+  await expect(rows).toHaveCount(1);
+  await rows.first().getByRole("button", { name: /^Remove/ }).click();
+  await a.page.keyboard.press("Escape"); // closes the question, not the panel
+  await expect(panel).toBeVisible();
+  await rows.first().getByRole("button", { name: /^Remove/ }).click();
+  await a.page.getByRole("button", { name: "Remove", exact: true }).last().click();
+  await expect(panel.locator(".gi-hero")).toContainText("11 members");
+});

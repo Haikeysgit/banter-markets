@@ -4,7 +4,14 @@ import { findTeams, normalize, slug, type TeamCandidate } from "./names.js";
 import type { FplProvider } from "./fpl.js";
 import type { FootballProvider } from "./types.js";
 
-export type PlayerCandidate = { playerKey: string; name: string; teamKey: string; aliases: string[] };
+export type PlayerCandidate = {
+  playerKey: string;
+  name: string;
+  teamKey: string;
+  aliases: string[];
+  /** How well known: the share of fantasy managers who pick them, in %. Premier League only. */
+  popularity?: number;
+};
 
 export class EntityIndex {
   constructor(private players: PlayerCandidate[]) {}
@@ -45,10 +52,10 @@ export class EntityIndex {
  */
 export async function buildPlayerDirectory(fpl: FootballProvider & { squads?: FplProvider["squads"] }, espn: FootballProvider, around: Date): Promise<PlayerCandidate[]> {
   const out = new Map<string, PlayerCandidate>();
-  const add = (p: { playerKey: string; name: string; teamKey: string }, extra: string[] = []) => {
+  const add = (p: { playerKey: string; name: string; teamKey: string; popularity?: number }, extra: string[] = []) => {
     const cur = out.get(p.playerKey);
     if (cur) cur.aliases.push(...extra.map(normalize));
-    else out.set(p.playerKey, { playerKey: p.playerKey, name: p.name, teamKey: p.teamKey, aliases: extra.map(normalize) });
+    else out.set(p.playerKey, { playerKey: p.playerKey, name: p.name, teamKey: p.teamKey, aliases: extra.map(normalize), popularity: p.popularity });
   };
   if (fpl.squads) for (const p of await fpl.squads()) add(p, p.shortName ? [p.shortName] : []);
   const week = 7 * 86_400_000;

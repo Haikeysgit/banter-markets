@@ -17,7 +17,7 @@ function when(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   const w = raw.toLowerCase().replace(/^on /, "");
   if (w === "tonight") return "today";
-  if (w === "this weekend") return "saturday";
+  if (w === "this weekend") return "weekend";
   return w;
 }
 

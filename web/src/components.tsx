@@ -305,6 +305,40 @@ export function Sheet({ open, onClose, labelledBy, children }: { open: boolean; 
   );
 }
 
+/**
+ * A full-height page beside the chat: docked on the right on laptops, the whole screen on phones.
+ * It scrolls on its own. `paused` hands Escape to a dialog opened on top of it.
+ */
+export function Panel({ open, onClose, title, paused, children }: { open: boolean; onClose: () => void; title: string; paused?: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.activeElement as HTMLElement | null;
+    ref.current?.querySelector<HTMLElement>(".panel-bar button")?.focus();
+    return () => prev?.focus?.();
+  }, [open]);
+  useEffect(() => {
+    if (!open || paused) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [open, paused]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <>
+      <div className={`scrim under${open ? " on" : ""}`} onClick={onClose} />
+      <aside className={`panel${open ? " on" : ""}`} role="dialog" aria-modal="true" aria-label={title} inert={!open} ref={ref}>
+        <div className="panel-bar">
+          <button className="icon-btn" type="button" onClick={onClose} aria-label="Close">
+            <Icon name="close" />
+          </button>
+          <b>{title}</b>
+        </div>
+        <div className="panel-body">{open && children}</div>
+      </aside>
+    </>
+  );
+}
+
 export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <button

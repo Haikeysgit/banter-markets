@@ -174,6 +174,62 @@ describe("a busy chat", () => {
   });
 });
 
+describe("a name two players share", () => {
+  const palmers = (cole: number | undefined, alex: number | undefined, alexClub = "liverpool") =>
+    draftDeps({
+      players: async () => [
+        { playerKey: "a", name: "Alex Palmer", teamKey: alexClub, aliases: [], popularity: alex },
+        { playerKey: "c", name: "Cole Palmer", teamKey: "chelsea", aliases: [], popularity: cole },
+      ],
+    });
+  const ask = (deps: ReturnType<typeof draftDeps>, player = "Palmer") => draftMarket({ kind: "player_starts", player }, ctx, deps);
+
+  it("the_famous_one_is_meant_when_it_is_obvious", async () => {
+    // Fantasy picks on 2026-12-22: Cole 16.9%, Alex 2.8%.
+    expect(drafted(await ask(palmers(16.9, 2.8))).question).toBe("Will Cole Palmer start against Aston Villa?");
+    expect(drafted(await ask(palmers(16.9, 2.8), "Alex Palmer")).question).toMatch(/^Will Alex Palmer start/); // a full name always wins
+  });
+
+  it("it_still_asks_when_it_is_not", async () => {
+    expect(await ask(palmers(16.9, 6))).toHaveProperty("clarify"); // both well known
+    expect(await ask(palmers(1.5, 0.1))).toHaveProperty("clarify"); // neither is
+    expect(await ask(palmers(16.9, undefined))).toHaveProperty("clarify"); // another league: can't compare
+    expect(await ask(palmers(16.9, 0.1, "chelsea"))).toHaveProperty("clarify"); // team-mates: could be either
+  });
+});
+
+describe("this weekend", () => {
+  const at = (now: string, when = "weekend") => draftMarket({ kind: "team_win", team: "Chelsea", when }, { ...ctx, nowUtc: new Date(now) }, draftDeps());
+  const on = (kickoffs: string[], now: string) => {
+    const base = draftDeps();
+    const make = (k: string) => ({ key: `chelsea|everton|${k.slice(0, 10)}`, league: "eng.1", providerIds: { espn: `eng.1:${k}`, fpl: k }, home: { key: "chelsea", name: "Chelsea" }, away: { key: "everton", name: "Everton" }, kickoffUtc: new Date(k), status: "scheduled" as const });
+    const list = kickoffs.map(make);
+    const getFixtures = async (a: Date, b: Date) => list.filter((f) => f.kickoffUtc >= a && f.kickoffUtc <= b);
+    return draftMarket({ kind: "team_win", team: "Chelsea", when: "weekend" }, { ...ctx, nowUtc: new Date(now) }, { ...base, espn: { ...base.espn, getFixtures }, fpl: { ...base.fpl!, getFixtures } });
+  };
+
+  it("skips_a_midweek_match_for_the_weekend_one", async () => {
+    // Tuesday: they play on Wednesday and again on Sunday.
+    const d = drafted(await on(["2026-12-23T20:00:00Z", "2026-12-27T14:00:00Z"], "2026-12-22T12:00:00Z"));
+    expect(d.closeAt.toISOString()).toBe("2026-12-27T14:00:00.000Z");
+  });
+
+  it("said_on_sunday_it_means_today", async () => {
+    const d = drafted(await on(["2026-12-27T19:00:00Z", "2027-01-02T15:00:00Z"], "2026-12-27T12:00:00Z"));
+    expect(d.closeAt.toISOString()).toBe("2026-12-27T19:00:00.000Z");
+  });
+
+  it("no_weekend_match_is_said_plainly", async () => {
+    expect(await at("2026-12-20T23:30:00Z")).toEqual({ refuse: expect.stringMatching(/No Chelsea match this weekend/) }); // they play Monday
+  });
+
+  it("both_parsers_keep_the_weekend", async () => {
+    expect((fallbackParse("Chelsea will beat Everton this weekend") as { claim: object }).claim).toMatchObject({ when: "weekend" });
+    const { llm } = llmWith({ kind: "team_win", team: "Chelsea" });
+    expect(await llm.parse("Chelsea will win this weekend", { userTz: TZ, nowUtc: NOW })).toMatchObject({ claim: { when: "weekend" } });
+  });
+});
+
 describe("claims that had no market of their own", () => {
   it("playing_is_not_the_same_as_starting", async () => {
     const d = drafted(await draftMarket({ kind: "player_plays", player: "Saka" }, ctx, draftDeps()));

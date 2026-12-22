@@ -60,6 +60,16 @@ export function localKickoff(d: Date, tz: string): string {
 }
 
 /** The local day a "when" names, or undefined for "the next week". */
+/** The local days a "when" allows: one day, the two of a weekend, or undefined for "the next match". */
+function targetDays(when: string | undefined, now: Date, tz: string): string[] | undefined {
+  if (when?.toLowerCase().trim() !== "weekend") {
+    const day = targetDay(when, now, tz);
+    return day ? [day] : undefined;
+  }
+  const sunday = targetDay("sunday", now, tz)!;
+  return [addDays(sunday, -1), sunday]; // said on a Sunday, that's today
+}
+
 function targetDay(when: string | undefined, now: Date, tz: string): string | undefined {
   if (!when) return undefined;
   const w = when.toLowerCase().trim();
@@ -90,6 +100,18 @@ function groupPlayers(cands: PlayerCandidate[]): PlayerCandidate[][] {
 
 type Resolved<T> = { ok: T } | { clarify: string; pending: PendingChoice } | { refuse: string };
 
+/**
+ * Whom people mean by a shared name, when it's obvious: "Palmer" is Cole, not Ipswich's keeper. Only
+ * for players at different clubs, one well known and at least five times more so than the rest. The
+ * card shows the full name and face, so a wrong guess is seen before anyone opens the market.
+ */
+function theFamousOne(groups: PlayerCandidate[][]): PlayerCandidate[] | undefined {
+  const known = groups.map((g) => ({ g, club: g[0].teamKey, fame: g.map((p) => p.popularity).find((x) => x !== undefined) }));
+  if (known.length < 2 || known.some((k) => k.fame === undefined)) return undefined;
+  const [first, ...rest] = known.sort((a, b) => b.fame! - a.fame!);
+  return first.fame! >= 3 && rest.every((r) => r.club !== first.club && first.fame! >= 5 * r.fame!) ? first.g : undefined;
+}
+
 async function resolvePlayer(claim: ParsedClaim, ctx: DraftCtx, deps: DraftDeps, extraTeams: { key: string; name: string }[]): Promise<Resolved<PlayerRef>> {
   const dir = await deps.players(ctx.nowUtc);
   const idx = new EntityIndex(dir);
@@ -101,11 +123,12 @@ async function resolvePlayer(claim: ParsedClaim, ctx: DraftCtx, deps: DraftDeps,
   }
   const groups = groupPlayers(cands);
   if (!groups.length) return { refuse: `I can't find a player called "${claim.player}" in the ${COVERED}. Check the spelling?` };
-  if (groups.length > 1) {
+  const famous = theFamousOne(groups);
+  if (groups.length > 1 && !famous) {
     const options = groups.slice(0, 4).map((g) => ({ label: `${g[0].name} (${teamName(g[0].teamKey)})`, name: g[0].name, teamKey: g[0].teamKey }));
     return { clarify: `Which ${claim.player}: ${options.map((o) => o.label).join(" or ")}?`, pending: { field: "player", options } };
   }
-  const chosen = groups[0][0];
+  const chosen = (famous ?? groups[0])[0];
   // Every spelling of this player the sources use, so both can settle the market.
   const aliases = dir
     .filter((p) => p.teamKey === chosen.teamKey && normalize(p.name) !== normalize(chosen.name) && matchPlayer([{ name: chosen.name }], { name: p.name }) === 0)
@@ -245,11 +268,11 @@ export async function draftMarket(claim: ParsedClaim, ctx: DraftCtx, deps: Draft
   // "Arsenal will win the league" is about the season, never Arsenal's next match.
   if (claim.kind === "season") return draftSeason(claim, ctx, deps.season, ctx.matchday ? MATCHDAY_LIQUIDITY : CIRCLE_LIQUIDITY);
   const now = ctx.nowUtc;
-  const day = targetDay(claim.when, now, ctx.userTz);
-  const from = day ? new Date(Math.max(now.getTime(), Date.parse(`${day}T00:00:00Z`) - DAY)) : now;
-  const to = day ? new Date(Date.parse(`${day}T00:00:00Z`) + 2 * DAY) : new Date(now.getTime() + 7 * DAY);
+  const days = targetDays(claim.when, now, ctx.userTz);
+  const from = days ? new Date(Math.max(now.getTime(), Date.parse(`${days[0]}T00:00:00Z`) - DAY)) : now;
+  const to = days ? new Date(Date.parse(`${days.at(-1)}T00:00:00Z`) + 2 * DAY) : new Date(now.getTime() + 7 * DAY);
   const upcoming = (await deps.espn.getFixtures(from, to)).filter(
-    (f) => f.status === "scheduled" && f.kickoffUtc > now && leagueFor(f.league) && (!day || localDate(f.kickoffUtc, ctx.userTz) === day),
+    (f) => f.status === "scheduled" && f.kickoffUtc > now && leagueFor(f.league) && (!days || days.includes(localDate(f.kickoffUtc, ctx.userTz))),
   );
   const extraTeams = upcoming.flatMap((f) => [f.home, f.away]);
 
@@ -289,7 +312,7 @@ export async function draftMarket(claim: ParsedClaim, ctx: DraftCtx, deps: Draft
     .sort((a, b) => a.kickoffUtc.getTime() - b.kickoffUtc.getTime())[0];
   if (!f) {
     const who = opponentKey ? `${teamName(teamKey!)} v ${teamName(opponentKey)}` : `${teamName(teamKey!)} match`;
-    const span = day ? `on ${localKickoff(new Date(`${day}T12:00:00Z`), ctx.userTz).split(",")[0]}` : "in the next 7 days";
+    const span = !days ? "in the next 7 days" : days.length > 1 ? "this weekend" : `on ${localKickoff(new Date(`${days[0]}T12:00:00Z`), ctx.userTz).split(",")[0]}`;
     return { refuse: `No ${who} ${span} in the ${COVERED}.` };
   }
 

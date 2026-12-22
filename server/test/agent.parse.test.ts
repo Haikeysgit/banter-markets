@@ -287,7 +287,7 @@ describe("LLM providers", () => {
     const chain = (when: string) => new LlmChain([{ name: "groq", apiKey: "k", model: "m" }], (async () => ok(withDay(when))) as typeof fetch);
     expect(await chain("2026-12-21").parse("Saka will score", { userTz: TZ, nowUtc: NOW })).toEqual({ claim: { kind: "player_stat", player: "Saka", stat: "goals", op: "gte", n: 1 } });
     expect(await chain("today").parse("Saka will score today", { userTz: TZ, nowUtc: NOW })).toMatchObject({ claim: { when: "today" } });
-    expect(await chain("saturday").parse("Saka scores this weekend", { userTz: TZ, nowUtc: NOW })).toMatchObject({ claim: { when: "saturday" } });
+    expect(await chain("saturday").parse("Saka scores this weekend", { userTz: TZ, nowUtc: NOW })).toMatchObject({ claim: { when: "weekend" } }); // either day of it
     expect(await chain("2026-12-26").parse("Saka scores on Boxing Day", { userTz: TZ, nowUtc: NOW })).toMatchObject({ claim: { when: "2026-12-26" } });
   });
 

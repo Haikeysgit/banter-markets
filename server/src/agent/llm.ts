@@ -30,7 +30,7 @@ Claim fields (leave out anything not said):
 - matchTotal: true when a team_stat counts both teams together ("10+ corners in the match")
 - result: for half_time, "team" (team leads at the break) or "draw"
 - minute: for goal_before, the minute ("goal before 10 minutes" is 10)
-- when: "today", "tomorrow", a weekday like "saturday", or YYYY-MM-DD; leave out if not said
+- when: "today", "tomorrow", "weekend", a weekday like "saturday", or YYYY-MM-DD; leave out if not said
 - outcome: for season, one of "champion" (wins the league or the Champions League), "top4", "relegated", "above" (finishes above opponent)
 - competition: for season, the competition as written ("Premier League", "La Liga", "Champions League", "the league")
 Rules: a number with no "exactly" means at least that many ("Saka scores 2", "5 saves" are op gte);
@@ -162,6 +162,8 @@ export class LlmChain {
         // A day is only kept if the message names one; models like to fill in "today" on their own.
         const claim = { ...ans.claim };
         if (claim.when && !SAYS_A_DAY.test(text)) delete claim.when;
+        // And the reverse: "this weekend" isn't simply the next match, which may be midweek.
+        else if (claim.kind !== "season" && /\bweekend\b/i.test(text) && !/\b(?:sat|sun)/i.test(text)) claim.when = "weekend";
         return { claim, ...(ans.edit ? { edit: true } : {}), ...(ans.lost ? { lost: ans.lost } : {}) } as ParseResult;
       }
       if (ans.type === "clarify") return { clarify: ans.message };

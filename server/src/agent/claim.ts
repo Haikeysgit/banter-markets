@@ -27,7 +27,7 @@ export const ClaimSchema = z
     outcome: z.enum(["champion", "top4", "relegated", "above"]).optional(),
     /** season: the competition as typed ("Premier League", "Champions League", "the league"). */
     competition: z.string().min(1).max(40).optional(),
-    /** "today", "tomorrow", a weekday ("saturday") or a date (YYYY-MM-DD), in the user's time zone. */
+    /** "today", "tomorrow", "weekend", a weekday ("saturday") or a date (YYYY-MM-DD), in the user's time zone. */
     when: z.string().max(20).optional(),
   })
   .strict();
