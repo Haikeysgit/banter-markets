@@ -81,7 +81,7 @@ export function GroupInfo({ open, onClose, circle }: { open: boolean; onClose: (
 
   return (
     <>
-      <Panel open={open} onClose={onClose} title="Group info" paused={!!confirm}>
+      <Panel open={open} onClose={onClose} title="Group info" paused={!!confirm} dark>
         <div className="gi-hero">
           <CircleCrest name={circle.name} size={84} />
           <h2>{circle.name}</h2>

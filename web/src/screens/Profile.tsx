@@ -1,18 +1,23 @@
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { Avatar, Sheet, copy, shortAddr } from "../components";
+import { Avatar, HIDDEN, Sheet, copy, shortAddr, useBalanceHidden } from "../components";
 import { Icon } from "../icons";
-import { useMe } from "../lib/data";
+import { useMe, useRecord } from "../lib/data";
 import { formatUsd } from "../lib/money";
 import { logOut } from "../lib/wallet";
+import { signed } from "./Table";
 
 export function Profile() {
   const me = useMe();
+  const record = useRecord();
+  const [hidden] = useBalanceHidden();
   const [bye, setBye] = useState(false);
   const [busy, setBusy] = useState(false);
   const u = me.data?.user;
   if (!u) return null;
+  const r = record.data;
+  const back = u.signerKind === "passkey" ? "with your passkey" : "from this browser";
   const leave = async () => {
     setBusy(true);
     await logOut().catch(() => {});
@@ -27,20 +32,45 @@ export function Profile() {
         </div>
       </div>
       <div className="pad">
-        <div className="card me-card">
-          <Avatar handle={u.handle} />
-          <div>
-            <b style={{ fontSize: 18 }}>@{u.handle}</b>
-            <div className="addr">
-              {shortAddr(u.accountAddress)}
-              <button type="button" aria-label="Copy account address" onClick={() => copy(u.accountAddress, "Address")}>
-                <Icon name="copy" size={14} />
-              </button>
-            </div>
-            <div className="muted" style={{ fontSize: 12.5 }}>
-              Smart account on Stellar testnet {u.signerKind === "demo" && <span className="tag demo">Demo wallet</span>}
+        <div className="card inkcard pf">
+          <div className="pf-who">
+            <Avatar handle={u.handle} size={60} />
+            <div>
+              <h2>@{u.handle}</h2>
+              <div className="addr">
+                {shortAddr(u.accountAddress)}
+                <button type="button" aria-label="Copy account address" onClick={() => copy(u.accountAddress, "Address")}>
+                  <Icon name="copy" size={14} />
+                </button>
+                {u.signerKind === "demo" && <span className="tag demo">Demo wallet</span>}
+              </div>
             </div>
           </div>
+          {r && r.calls > 0 ? (
+            <>
+              <dl className="pf-rec">
+                <div>
+                  <dt>Calls right</dt>
+                  <dd>
+                    {r.correct} of {r.calls}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Profit</dt>
+                  <dd>{hidden ? HIDDEN : signed(r.pnl)}</dd>
+                </div>
+              </dl>
+              {r.best && (
+                <p className="pf-best">
+                  <span>Best call</span>
+                  <b>{r.best.question}</b>
+                  <span>{hidden ? HIDDEN : signed(r.best.pnl)}</span>
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="pf-none">{r ? "Your record starts when your first bet settles." : " "}</p>
+          )}
         </div>
 
         <div className="h2">Safety</div>
@@ -70,21 +100,22 @@ export function Profile() {
             <Icon name="chev" />
           </Link>
         </div>
-        <button className="btn ghost block logout" type="button" style={{ marginTop: 18 }} onClick={() => setBye(true)}>
-          <Icon name="out" />
-          Log out
-        </button>
-        <p className="muted" style={{ fontSize: 12.5, marginTop: 8, textAlign: "center" }}>
-          Your account and money stay on Stellar. Sign back in any time with your passkey.
-        </p>
+        <div className="pf-end">
+          <button className="btn ghost block logout" type="button" onClick={() => setBye(true)}>
+            <Icon name="out" />
+            Log out
+          </button>
+          <p className="muted" style={{ fontSize: 12.5, marginTop: 8, textAlign: "center" }}>
+            Your account and money stay on Stellar. Sign back in any time {back}.
+          </p>
+        </div>
       </div>
       <Sheet open={bye} onClose={() => setBye(false)} labelledBy="bye-title">
         <div className="mk-q" id="bye-title" style={{ fontSize: 20, marginTop: 0 }}>
           Log out of this device?
         </div>
         <p className="muted" style={{ fontSize: 13.5, marginTop: 4 }}>
-          Your account, balance and open bets stay safe on Stellar. Bets you placed still pay out. Sign back in any time
-          {u.signerKind === "passkey" ? " with your passkey." : " from this browser."}
+          Your account, balance and open bets stay safe on Stellar. Bets you placed still pay out. Sign back in any time {back}.
         </p>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 18 }}>
           <button className="btn ghost" type="button" onClick={() => setBye(false)}>

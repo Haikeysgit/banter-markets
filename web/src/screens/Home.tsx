@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { CircleCrest, HIDDEN, MarketCard, Naira, useBalanceHidden } from "../components";
+import { Avatar, CircleCrest, HIDDEN, MarketCard, Naira, useBalanceHidden } from "../components";
 import { Icon } from "../icons";
 import type { MarketCard as Card } from "../lib/api";
 import { useBalance, useCircles, useMatchday, useMe, useMyBets } from "../lib/data";
@@ -76,8 +76,8 @@ export function Home() {
           <div className="hello">
             {greeting()}, @{handle}
           </div>
-          <Link className="av" to="/profile" style={{ width: 40, height: 40, background: "var(--brand)", color: "var(--brand-ink)", textDecoration: "none" }} aria-label="Profile">
-            {handle.slice(0, 2).toUpperCase()}
+          <Link to="/profile" style={{ textDecoration: "none" }} aria-label="Profile">
+            <Avatar handle={handle} size={40} />
           </Link>
         </div>
         <BalanceCard onMoney={setMoney} />

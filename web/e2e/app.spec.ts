@@ -271,3 +271,20 @@ test("group_info_scrolls_and_puts_you_and_the_owner_first", async ({ browser }) 
   await a.page.getByRole("button", { name: "Remove", exact: true }).last().click();
   await expect(panel.locator(".gi-hero")).toContainText("11 members");
 });
+
+test("log_out_sits_at_the_bottom_on_a_phone", async ({ browser }) => {
+  const a = await newUser(browser, "ada");
+  await expect(a.page).toHaveURL(/\/home/);
+  await a.page.setViewportSize({ width: 440, height: 956 });
+  await a.page.goto("/profile");
+  const end = a.page.locator(".pf-end");
+  const gap = async () => (await a.page.locator(".tabs").boundingBox())!.y - ((await end.boundingBox())!.y + (await end.boundingBox())!.height);
+  await expect(end).toBeVisible();
+  expect(await gap()).toBeGreaterThanOrEqual(0); // never under the tabs
+  expect(await gap()).toBeLessThan(60); // and not floating in the middle
+  // On a short phone it follows the content and can still be reached.
+  await a.page.setViewportSize({ width: 360, height: 560 });
+  await a.page.getByRole("button", { name: "Log out" }).first().scrollIntoViewIfNeeded();
+  await a.page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  expect(await gap()).toBeGreaterThanOrEqual(0);
+});

@@ -7,7 +7,7 @@ import { prepareWithdraw, submitWithdraw } from "../wallet/service.js";
 import type { Provisioner } from "../accounts/provision.js";
 import { HttpError } from "../accounts/service.js";
 import { isMember } from "../circles/service.js";
-import { leaderboard } from "./leaderboard.js";
+import { leaderboard, myRecord } from "./leaderboard.js";
 import { betResult, circleMarkets, dismissDraft, ledger, marketDetail, matchdayMarkets, myBets, openMarket, prepareBet, quoteMarket, submitBet, type MarketsChain } from "./service.js";
 
 export function marketRoutes(app: FastifyInstance, deps: { db: Db; chain: MarketsChain; wallets: Provisioner; hub: Hub; now: () => Date }) {
@@ -30,14 +30,16 @@ export function marketRoutes(app: FastifyInstance, deps: { db: Db; chain: Market
 
   app.get("/api/me/bets", async (req) => ({ markets: await myBets(db, await user(req)) }));
 
-  /** Best callers by profit: everyone, or one circle's (members only); this week or all time. */
+  /** Best callers by profit, this week or all time: one circle's (members only), or public markets'. */
   app.get<{ Querystring: { circleId?: string; period?: string } }>("/api/leaderboard", async (req) => {
     const u = await user(req);
     const circleId = req.query.circleId;
     if (circleId && !(await isMember(db, u.id, circleId))) throw new HttpError(403, "You're not in this circle.");
     const since = req.query.period === "week" ? new Date(now().getTime() - 7 * 86_400_000) : undefined;
-    return { rows: await leaderboard(db, { circleId, since }) };
+    return { rows: await leaderboard(db, { circleId: circleId || null, since }) };
   });
+
+  app.get("/api/me/record", async (req) => myRecord(db, (await user(req)).id));
 
   app.get("/api/me/balance", async (req) => ({ balance: (await chain.balanceOf((await holder(req)).accountAddress)).toString() }));
 

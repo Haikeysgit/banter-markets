@@ -32,7 +32,22 @@ test("judge_path_under_120s", async ({ browser }) => {
   // BanterAI said what was happening, in order, and somebody was paid.
   await expect(page.locator(".chat")).toContainText(/Betting is closed\..*It finished .+ \d+-\d+ .+ Paid out: @/s, { timeout: 15_000 });
 
+  // The circle's own table: whoever was right is on top, and never someone in the red.
+  await page.getByRole("button", { name: "Circle table" }).click();
+  const table = page.getByRole("dialog", { name: "Yaba Ballers table" });
+  await expect(table.locator(".tb-lead")).toContainText(/(@\w+_demo|You're on top).*1 of 1 right.*\+\$\d/s);
+  await page.keyboard.press("Escape");
+
   // Public markets of several kinds are waiting on Matchday.
   await page.getByRole("link", { name: "Matchday" }).first().click();
   await expect(page.locator(".card.mk")).toHaveCount(4);
+  // Nothing from the circle shows in the public table.
+  await page.getByRole("button", { name: "Table" }).click();
+  await expect(page.getByRole("dialog", { name: "Matchday table" })).toContainText("Top spot is open");
+  await expect(page.getByRole("dialog", { name: "Matchday table" }).locator(".tb-list")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  // The judge's own record is on their profile.
+  await page.getByRole("link", { name: "Profile" }).first().click();
+  await expect(page.locator(".pf-rec")).toContainText(/Calls right\s*[01] of 1/);
 });

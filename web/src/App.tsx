@@ -11,19 +11,17 @@ import { Circles } from "./screens/Circles";
 import { Home } from "./screens/Home";
 import { Join } from "./screens/Join";
 import { Landing } from "./screens/Landing";
-import { Leaderboard } from "./screens/Leaderboard";
 import { Ledger } from "./screens/Ledger";
 import { Matchday } from "./screens/Matchday";
 import { Profile } from "./screens/Profile";
 import { SharedMarket } from "./screens/SharedMarket";
 import { Start } from "./screens/Start";
 
-/** Phone tabs (five) and laptop rail; the ledger lives on the rail and behind the balance card. */
+/** Phone tabs (four) and laptop rail; the ledger lives on the rail and behind the balance card. */
 const NAV: { to: string; label: string; rail: string; icon: IconName; tab: boolean }[] = [
   { to: "/home", label: "Home", rail: "Home", icon: "home", tab: true },
   { to: "/circles", label: "Circles", rail: "Circles", icon: "chat", tab: true },
   { to: "/matchday", label: "Matchday", rail: "Matchday", icon: "ball", tab: true },
-  { to: "/leaderboard", label: "Ranks", rail: "Leaderboard", icon: "trophy", tab: true },
   { to: "/ledger", label: "Ledger", rail: "Ledger", icon: "list", tab: false },
   { to: "/profile", label: "Profile", rail: "Profile", icon: "user", tab: true },
 ];
@@ -122,7 +120,8 @@ function Routed() {
         <Route path="/c/:id" element={p(<Chat />)} />
         <Route path="/ledger" element={p(<Ledger />)} />
         <Route path="/matchday" element={p(<Matchday />)} />
-        <Route path="/leaderboard" element={p(<Leaderboard />)} />
+        {/* Ranks moved into each circle and onto Matchday (2026-12-22); old links still land somewhere useful. */}
+        <Route path="/leaderboard" element={<Navigate to="/matchday" replace />} />
         <Route path="/profile" element={p(<Profile />)} />
         <Route
           path="*"

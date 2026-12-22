@@ -49,9 +49,18 @@ export function Naira({ stroops, fx, className = "ngn" }: { stroops: bigint; fx?
   );
 }
 
+/** Deep enough for white initials (5.9:1 or better), and none of them YES green or NO red. */
+const PEOPLE = ["#4B4FC4", "#2563A8", "#0F6E78", "#8A3B8F", "#8A5A12", "#4A5766", "#6D3FC0", "#9A3A78"];
+/** The same person is the same colour everywhere. */
+function colourOf(handle: string): string {
+  let x = 3;
+  for (const c of handle) x = Math.imul(x ^ c.charCodeAt(0), 16777619);
+  return PEOPLE[((x ^ (x >>> 15)) >>> 0) % PEOPLE.length];
+}
+
 export function Avatar({ handle, size }: { handle: string; size?: number }) {
   return (
-    <span className="av" style={{ background: "var(--av-bg)", color: "var(--av-ink)", ...(size ? { width: size, height: size } : {}) }}>
+    <span className="av" style={{ background: colourOf(handle), color: "#fff", ...(size ? { width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.34)) } : {}) }}>
       {handle.slice(0, 2).toUpperCase()}
     </span>
   );
@@ -307,9 +316,10 @@ export function Sheet({ open, onClose, labelledBy, children }: { open: boolean; 
 
 /**
  * A full-height page beside the chat: docked on the right on laptops, the whole screen on phones.
- * It scrolls on its own. `paused` hands Escape to a dialog opened on top of it.
+ * It scrolls on its own. `paused` hands Escape to a dialog opened on top of it; `dark` lets the header run
+ * into a dark hero below it.
  */
-export function Panel({ open, onClose, title, paused, children }: { open: boolean; onClose: () => void; title: string; paused?: boolean; children: ReactNode }) {
+export function Panel({ open, onClose, title, paused, dark, children }: { open: boolean; onClose: () => void; title: string; paused?: boolean; dark?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -326,7 +336,7 @@ export function Panel({ open, onClose, title, paused, children }: { open: boolea
   return (
     <>
       <div className={`scrim under${open ? " on" : ""}`} onClick={onClose} />
-      <aside className={`panel${open ? " on" : ""}`} role="dialog" aria-modal="true" aria-label={title} inert={!open} ref={ref}>
+      <aside className={`panel${open ? " on" : ""}${dark ? " dark" : ""}`} role="dialog" aria-modal="true" aria-label={title} inert={!open} ref={ref}>
         <div className="panel-bar">
           <button className="icon-btn" type="button" onClick={onClose} aria-label="Close">
             <Icon name="close" />

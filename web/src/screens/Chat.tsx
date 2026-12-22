@@ -9,6 +9,7 @@ import { keys, useCircleMarkets, useCircles, useLiveChannels, useMe, useMembers,
 import { formatUsd } from "../lib/money";
 import { BetSheet } from "./BetSheet";
 import { GroupInfo } from "./GroupInfo";
+import { Table } from "./Table";
 
 const SUGGEST = ["@BanterAI Saka scores 2+", "@BanterAI Arsenal beat Chelsea", "@BanterAI over 2.5 goals"];
 
@@ -23,6 +24,7 @@ export function Chat() {
   const qc = useQueryClient();
   const [bet, setBet] = useState<{ market: Card; side: "yes" | "no" } | null>(null);
   const [info, setInfo] = useState(false);
+  const [table, setTable] = useState(false);
   // After a message tags BanterAI, show it thinking until its reply arrives (or a minute passes).
   const [waitingSince, setWaitingSince] = useState<number | null>(null);
   const replied = waitingSince !== null && (messages.data ?? []).some((m) => !m.author && Date.parse(m.createdAt) >= waitingSince - 2000);
@@ -82,6 +84,9 @@ export function Chat() {
             </p>
           </div>
         </button>
+        <button className="icon-btn" type="button" aria-label="Circle table" title="Circle table" onClick={() => setTable(true)}>
+          <Icon name="trophy" />
+        </button>
         <button className="icon-btn" type="button" aria-label="Group info" onClick={() => setInfo(true)}>
           <Icon name="more" />
         </button>
@@ -124,6 +129,7 @@ export function Chat() {
         onSent={(t) => /@banterai\b/i.test(t) && setWaitingSince(Date.now())}
       />
       <BetSheet bet={bet} onClose={() => setBet(null)} />
+      {circle && <Table open={table} onClose={() => setTable(false)} circle={circle} />}
       {circle && <GroupInfo open={info} onClose={() => setInfo(false)} circle={circle} />}
     </section>
   );

@@ -63,7 +63,7 @@ Greenfield. No repo exists yet. External facts this spec depends on:
 3. In a circle chat, someone types "Osimhen will score today" or "@agent Barca to beat Man City".
 4. The agent posts a draft card: the exact market, the rule, the source, closing time, opening odds. Buttons: Create / Not now. First member to tap Create opens the market for everyone.
 5. Anyone taps YES (green) or NO (red), types an amount, sees "you win $X if YES" for that amount, confirms with passkey. Payout is locked on confirm. Everyone's card updates live ("Ada took YES").
-6. Betting closes at kickoff. After full time the market settles from two sources, winners are paid, the agent announces it with banter, the leaderboard updates.
+6. Betting closes at kickoff. After full time the market settles from two sources, winners are paid, the agent announces it with banter, and the circle's table updates. A circle's table counts only its own markets and is seen only by its members; the public table counts only public Matchday markets (2026-12-22).
 
 ### Architecture
 
@@ -302,7 +302,7 @@ Street (parallel) USD/NGN rate from a free source, refreshed every 30 min, shown
 | B1 | Server, DB schema, live stream, circles, chat | High | stack chosen (eng review) |
 | R1 | Resolver worker with two providers + replay provider | High | S2, C1 |
 | G1 | Agent: parser, LLM, fallback, all jobs in the table | High | B1, S2 |
-| F1 | Web app UI: home, circle chat, market card, bet sheet, Matchday, leaderboard, ledger, profile | High | B1, A1 |
+| F1 | Web app UI: home, circle chat, market card, bet sheet, Matchday, circle and public tables, ledger, profile | High | B1, A1 |
 | M1 | Matchday: auto-created public markets from fixtures | Medium | R1, G1 |
 | D1 | Judge demo kit: seeded circle, sample bettors, chips, replay | High | F1, R1, G1 |
 | X1 | FX estimate | Medium | S3, F1 |

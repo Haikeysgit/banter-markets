@@ -230,7 +230,7 @@ A neutral, slightly green-grey light palette where ink does the heavy lifting an
 
 ### Primary
 - **Ink** (#141619): body text, primary buttons, own chat bubbles, agent avatar, crests, active filter chip, focus ring, profile toggle. **Ink Lit** (#30343A) on top and **Ink Deep** (#0B0C0E) at the lip give buttons and own bubbles their shape. **Ink Card** (#16181B) is the solid base painted under the balance card gradient so it never shows ground if the gradient fails.
-- **Volt** (#CBF23D): the single accent. Allowed only on: the balance card's three action circles, the chat send button, unread counts on the Circles list, the active tab's top bar (22 by 3px), and the balance card's corner light (lime radial at .42 alpha inside the card art). Never text, never a border on light ground, never a fill for a primary button.
+- **Volt** (#CBF23D): the single accent. Allowed only on: the corner glow of a page's one dark card (see The One Dark Piece Rule), the balance card's three action circles, the chat send button, unread counts on the Circles list, the active tab's top bar (22 by 3px), and the balance card's corner light (lime radial at .42 alpha inside the card art). Never text, never a border on light ground, never a fill for a primary button.
 - **Volt Tint** (#EAF7BF) with ink text: argument chips in the composer, count pills ("3 live"), the invite crest, the new-bet flash. **Volt Tint Hover** (#DDF09A): chip hover.
 
 ### Secondary (outcomes)
@@ -244,9 +244,11 @@ A neutral, slightly green-grey light palette where ink does the heavy lifting an
 - **Sunk** (#EEEFEB) and **Well** (#EFF0EC): hover fills, close button, segmented track, rule and score wells, address box, disabled option rows.
 - **Line** (#E5E6E2) and **Line Strong** (#D4D6D0): hairline borders, dividers, ghost button and filter edges, grab handle.
 - **Mute** (#5A5E65) and **Soft** (#62666D): secondary text, naira estimates, meta rows, inactive tabs.
-- **Avatar** (#ECEDEA) with ink initials: every person avatar, including the who's-in stack, receipt, podium and leaderboard. People are neutral; colour belongs to clubs and outcomes.
+- **People** (#4B4FC4, #2563A8, #0F6E78, #8A3B8F, #8A5A12, #4A5766, #6D3FC0, #9A3A78) with white initials (5.9:1 or better): each person keeps one of these, worked out from their handle, on every avatar. None is close to YES green, NO red or volt.
 
 ### Named Rules
+**The One Dark Piece Rule.** A page that is otherwise plain leads with one ink card carrying the volt corner glow: the balance on Home, your record on Profile, the leader on a table, the circle's name in group info. Never two on a page, and Circles, chat and Matchday go without (owner, 2026-12-22).
+
 **The Rationed Volt Rule.** Volt marks where money moves or where you are, nothing else. If a new surface wants volt, it takes it from the list above or does without.
 
 **The Ink Carries Weight Rule.** Primary actions are near-black, never coloured. A second primary colour is not introduced.
@@ -275,7 +277,7 @@ A neutral, slightly green-grey light palette where ink does the heavy lifting an
 
 Phone first at 390px inside a 480px max column; laptop from 1024px.
 
-- **Phone:** single column, 16px screen padding, 12px gap between stacked cards. Sticky translucent top bar (14px 16px padding, 10px backdrop blur). Fixed bottom tab bar with five tabs (Home, Circles, Matchday, Ranks, Profile), hidden on Landing and in any circle chat, where the composer takes the bottom edge. Sheets rise from the bottom with a 24px top radius and a grab handle.
+- **Phone:** single column, 16px screen padding, 12px gap between stacked cards. Sticky translucent top bar (14px 16px padding, 10px backdrop blur). Fixed bottom tab bar with four tabs (Home, Circles, Matchday, Profile), hidden on Landing and in any circle chat, where the composer takes the bottom edge. Sheets rise from the bottom with a 24px top radius and a grab handle.
 - **Laptop (min-width 1024px):** a 1280px max shell in three columns: left rail 240px (wordmark, nav, mini balance card pinned at the bottom), main column, right side panel 320px. Rail and side are sticky full-height with hairline borders. The tab bar is gone. Screen padding becomes 20px 28px. Matchday markets go two-up. Sheets become centred dialogs, 440px max, 24px radius all round, 26px top padding, no grab handle. Landing drops the rails and goes copy left, photo with floating demo right (1.05fr / 0.95fr, 56px gap).
 - **Spacing rhythm:** 4, 8, 12, 16, 20, 28px, with 6, 10 and 14px inside dense components (chip gaps, card padding).
 
@@ -348,7 +350,8 @@ Money sheet panes (same sheet rules, close button):
 
 ### Receipt and leaderboard
 - **Receipt:** e2 card, "Settled YES" stamp (Yes on Yes Soft, full round), question at 22px, score well with badges, rule well with the evidence line. Winners read "Paid $20.69" (Yes 800) with "profit $8.69" (12px Mute) beneath and a payout tx link; losers read "Lost" in Mute.
-- **Leaderboard:** ranked by profit (the section head says "by profit"); podium of three e1 cards with the first raised e2 and lifted 6px; rows show mono rank, avatar, record ("6 of 8") and profit in Yes ("+$71") or losses in No ("−$9").
+- **Table:** opens as a panel, from the trophy in a circle's bar (that circle only) and the Table pill on Matchday (public markets only). The leader sits on the ink card with their record and profit; with nobody in profit it reads "Top spot is open" and the rows lose their numbers. Rows show rank, avatar, record ("6 of 8 right") and profit in Yes ("+$71") or losses in No ("−$9"); your own row is Volt Tint.
+- **Panel:** a full-height page beside the chat, 400px docked right on laptops and the whole screen on phones, with its own bar and scroll. Group info and tables use it; sheets stay for short tasks.
 
 ### Circles
 - **List:** card list rows with a crest (club-colour square, initials), name (14.5px 700), last message (12.5px Mute, one line), and on the right the time (11.5px 600 Mute) over a volt unread count or a "N live" count pill. A "New circle" primary button sits under the list with a one-line note about invite links.
@@ -363,7 +366,7 @@ Money sheet panes (same sheet rules, close button):
 - **Composer:** fixed bottom, white, volt-tint argument chips above a recessed input and the volt send button.
 
 ### Navigation
-- **Tab bar (phone):** five tabs, 11px 600 labels under 20px icons. Inactive Soft, active Ink with the volt bar along the tab's top edge.
+- **Tab bar (phone):** four tabs, 11px 600 labels under 20px icons. Inactive Soft, active Ink with the volt bar along the tab's top edge.
 - **Rail (laptop):** 240px, nav rows 12px radius; the active row rises white with the lit top edge and e1. No marker bar.
 - **Filters:** full-round chips with Line Strong border; active is ink filled with white text.
 

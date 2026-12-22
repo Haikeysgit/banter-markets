@@ -97,4 +97,6 @@ export type LedgerRow = { kind: "bet" | "payout" | "refund" | "faucet" | "withdr
 export type Quote = { shares: string; payout: string; yesBps: number; noBps: number };
 export type Prepared = { authEntries: string[]; invocation: string; quotedShares: string; minShares: string; expirationLedger: number; warning?: string };
 
+/** Your own results over everything you bet on; only you can see it. */
+export type MyRecord = { calls: number; correct: number; pnl: string; best: { question: string; pnl: string } | null };
 export type CallerRow = { userId: string; handle: string; calls: number; correct: number; pnl: string };
