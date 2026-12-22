@@ -109,6 +109,22 @@ describe("judge demo kit", () => {
     expect(await friendBets()).toHaveLength(before);
   });
 
+  it("friends_rarely_back_long_shots_and_no_bet_swings_the_price", async () => {
+    const t = await setup();
+    t.deps.draft = { ...t.deps.draft, price: async () => 1000 }; // every demo market opens at 10%
+    const { circleId } = await joinDemo(t.deps, t.judge);
+    t.hub.subscribe([`circle:${circleId}`], undefined, () => {});
+    await new DemoBettors(t.deps, () => 0.5).tick(); // a coin that says "above 10%"
+    const [b] = await t.db.select().from(bets);
+    expect(b.side).toBe("no");
+    // The largest bet anyone can place moves a 10% market by under 2 points.
+    const [m] = await t.db.select().from(markets).where(eq(markets.status, "open"));
+    const fresh = Buffer.alloc(32, 9);
+    await t.chain.createMarket({ onchainId: fresh, liquidity: m.liquidity, p0Bps: 1000 });
+    const shares = await t.chain.quote(fresh, "yes", 500n * USD);
+    expect(Number(500n * USD) / Number(shares)).toBeLessThan(0.12); // average price paid per share
+  });
+
   it("a_replay_always_has_a_winner_and_says_what_is_happening", async () => {
     const t = await setup();
     const { circleId } = await joinDemo(t.deps, t.judge);

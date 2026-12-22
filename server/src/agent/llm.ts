@@ -72,7 +72,11 @@ Try to imagine such a result before you answer. Playing and starting differ (a s
 "Won't win" allows a draw, so it is the opposite of "Will they win?". "Won't lose" is the opposite of "Will the other team win?".
 If "earlier" is given, that question was already open: "said" either changes it ("make it 2+", "not Saka, Palmer"), so the
 friend's claim is the earlier one with that change, or is a whole new claim of its own that replaces it.
-Ignore: which upcoming match it is (their next one is right when none was named), 90 minutes against extra time,
+"facts" were looked up in live data today and beat your memory: players change clubs, so never doubt who a player is, who
+they play for or which match it is. Judge only WHAT is claimed to happen.
+The match is already confirmed as the one the friend means: "next game" IS the match in the rule. A question that names the
+opponent or the date when the friend didn't is never "different" for that reason.
+Ignore: 90 minutes against extra time,
 void rules, spelling, nicknames, opinions about how likely it is, and pidgin wording. A bare number means at least that many.
 "missing": only for "different", a few plain words for what the market leaves out or changes, like "whether it's a header".`;
 
@@ -172,11 +176,11 @@ export class LlmChain {
    * claim, asked of a different model first, so a claim no market fits is caught whatever it is.
    * Undefined when no model could answer.
    */
-  async judge(said: string, question: string, rule: string, earlier?: string): Promise<{ meaning: "same" | "opposite" | "different"; missing?: string } | undefined> {
+  async judge(said: string, question: string, rule: string, earlier?: string, facts: string[] = []): Promise<{ meaning: "same" | "opposite" | "different"; missing?: string } | undefined> {
     for (const p of [...this.providers.slice(1), ...this.providers.slice(0, 1)]) {
       if (!this.ready(p)) continue;
       try {
-        const raw = await this.ask(p, JUDGE_PROMPT, JSON.stringify({ said, ...(earlier ? { earlier } : {}), question, rule }), 8_000);
+        const raw = await this.ask(p, JUDGE_PROMPT, JSON.stringify({ said, ...(earlier ? { earlier } : {}), question, rule, ...(facts.length ? { facts } : {}) }), 8_000);
         const a = raw === undefined ? undefined : Judgement.safeParse(dropEmpty(JSON.parse(raw)));
         if (a?.success) return a.data;
       } catch {

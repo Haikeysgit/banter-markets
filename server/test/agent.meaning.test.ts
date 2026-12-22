@@ -66,7 +66,7 @@ describe("the finished question is compared with what was said", () => {
     const t = await chat(llm);
     await t.say("@BanterAI Saka will score a header");
     const said = await t.said();
-    expect(judged).toEqual([{ said: "Saka will score a header", question: "Will Bukayo Saka score against Everton?", rule: expect.stringContaining("YES if") }]);
+    expect(judged).toEqual([{ said: "Saka will score a header", question: "Will Bukayo Saka score in that match?", rule: expect.stringContaining("YES if"), facts: [expect.stringMatching(/Bukayo Saka plays for Arsenal now/), expect.any(String)] }]);
     expect(said).toHaveLength(2);
     expect(said[0].body).toBe(persona.closest("whether the goal is a header"));
     expect(said[1].marketId).not.toBeNull();
@@ -86,6 +86,24 @@ describe("the finished question is compared with what was said", () => {
     const said = await t.said();
     expect(said[0].body).toBe(persona.NO_SIDE);
     expect(said[1].marketId).not.toBeNull();
+  });
+
+  // Live, 2026-12-22: "Konsa will score in his next game" was told the market left out "against
+  // Crystal Palace", which is his next game.
+  it.each(["the specific opponent and match", "against Everton", "the opponent, Everton"])("naming_the_next_opponent_is_not_a_change: %s", async (missing) => {
+    const { llm } = llmWith(SCORES, { meaning: "different", missing });
+    const t = await chat(llm);
+    await t.say("@BanterAI Saka will score in his next game");
+    expect((await t.said()).map((m) => m.kind)).toEqual(["market_card"]);
+  });
+
+  it("an_opponent_they_named_stays_in_the_question", async () => {
+    // And a real difference that happens to mention the opponent still counts.
+    const { llm, judged } = llmWith(SCORES, { meaning: "different", missing: "scoring a header against Everton" });
+    const t = await chat(llm);
+    await t.say("@BanterAI Saka will head one in against Everton");
+    expect(judged[0].question).toBe("Will Bukayo Saka score against Everton?");
+    expect(await t.said()).toHaveLength(2);
   });
 
   it("an_unprompted_offer_with_another_meaning_is_never_made", async () => {

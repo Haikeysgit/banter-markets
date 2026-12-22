@@ -237,6 +237,16 @@ const matchday = async () => {
 setTimeout(() => void matchday(), 30_000); // after the player list's first build
 setInterval(() => void matchday(), 3_600_000);
 
+// The house funds every market's pool: print it more test dollars before it runs out.
+const HOUSE_LOW = 3_000_000n * 10_000_000n;
+const topUpHouse = async () => {
+  const held = BigInt(scValToNative(await simulateRead(keys.sponsor.publicKey(), call(deployment.usdc, "balance", [new Address(deployment.house).toScVal()]))));
+  if (held < HOUSE_LOW) await mint(deployment.house, 10_000_000n * 10_000_000n);
+};
+const keepHouseFunded = () => void topUpHouse().catch((e) => console.error("house top-up failed", e));
+keepHouseFunded();
+setInterval(keepHouseFunded, 10 * 60_000);
+
 // BanterAI's nudges and result announcements.
 setInterval(() => void banterAI.tick().catch((e) => console.error("BanterAI pass failed", e)), 10_000);
 

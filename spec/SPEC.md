@@ -103,7 +103,7 @@ Per market the contract tracks reserves `y` (YES shares) and `n` (NO shares). US
 - Solvency invariant: contract USDC held for a market >= max(total YES shares outstanding, total NO shares outstanding, total USDC paid in for refunds). Must hold after every operation (fuzzed).
 - Slippage: the app sends `min_shares = quoted * 0.95`. Smaller moves are accepted silently. A larger move fails the call and the app shows one prompt: "Odds moved. Now $X. Still bet?" (D8 as agreed: no hard rejection for small moves.)
 - Opening odds `p0`: agent estimate from the subject's recent stats, clamped 10%..90%, default 50% when no data. House loss per market is capped at `L`.
-- Default `L` = 1,000 test USD for circle markets, 5,000 for Matchday (raised 2026-12-18 with the $500 bet cap so one max bet moves an even circle market by about 20 points (50% to 69%), not to the edge; test USD costs nothing).
+- Default `L` = 50,000 test USD for every market (raised 2026-12-22 from 1,000 and 5,000: a $300 bet moved a 10% market to 60%). The biggest bet, $500, now moves a 10% or 50% market by under 2 points. The house gets back what is left at settlement and is topped up in test USD when it runs low.
 
 ### Contract interface (`contracts/markets`, Soroban SDK 30.0.0)
 

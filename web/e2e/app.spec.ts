@@ -64,9 +64,9 @@ test("two_users_see_odds_update_within_3s", async ({ browser }) => {
   await liveMarket(a.page);
   const bChance = b.page.locator(".card.mk:not(.draft) .chance b").last();
   await expect(bChance).toHaveText("50%");
-  // Ada bets $100 on YES; Tunde's screen moves within 3 seconds.
+  // Ada bets the maximum on YES; Tunde's screen moves within 3 seconds.
   await a.page.getByRole("button", { name: /^Yes/ }).last().click();
-  await a.page.getByLabel("Amount in dollars").fill("100");
+  await a.page.getByLabel("Amount in dollars").fill("500");
   await a.page.getByRole("button", { name: "Confirm bet" }).click();
   await expect(a.page.getByText("You're in.")).toBeVisible();
   await expect(bChance).not.toHaveText("50%", { timeout: 3000 });

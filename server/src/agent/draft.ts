@@ -11,9 +11,13 @@ import { PLAYER_STATS, TEAM_STATS, type ParsedClaim } from "./claim.js";
 import { draftSeason, type SeasonDeps } from "./seasonDraft.js";
 
 const DAY = 86_400_000;
-/** Starting pot: 1,000 test USD for circle markets, 5,000 for Matchday (owner, 2026-12-18). */
-export const CIRCLE_LIQUIDITY = 10_000_000_000n;
-export const MATCHDAY_LIQUIDITY = 50_000_000_000n;
+/**
+ * The house's money in each market's pool. It sets how far a bet moves the price: with 50,000 test
+ * USD the biggest bet ($500) moves a 10% or a 50% market by under 2 points. With the old 1,000,
+ * $300 took a 10% market to 60% (owner, 2026-12-22). What's left comes back at settlement.
+ */
+export const CIRCLE_LIQUIDITY = 500_000_000_000n;
+export const MATCHDAY_LIQUIDITY = 500_000_000_000n;
 
 export type DraftDeps = {
   /** Fixtures for every covered league. */

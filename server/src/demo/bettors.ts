@@ -50,13 +50,13 @@ export class DemoBettors {
       const all = [...(await this.d.db.select({ userId: bets.userId, side: bets.side }).from(bets).where(eq(bets.marketId, m.id))), ...(this.sent.get(m.id) ?? [])];
       const already = all.filter((b) => friends.some((f) => f.id === b.userId));
       if (new Set(already.map((b) => b.userId)).size >= PER_MARKET) continue;
-      // The side nobody has taken comes first. In a replay that's judged on the friends alone, so
-      // both sides are covered whatever the judge picks.
-      const taken = new Set((replay ? already : all).map((b) => b.side));
+      // A replay gets one friend on each side, so both are covered whatever the judge picks.
+      const taken = new Set(already.map((b) => b.side));
       if (replay && taken.size === 2) continue;
       const fresh = friends.filter((f) => !already.some((b) => b.userId === f.id));
       const friend = fresh[Math.floor(this.random() * fresh.length)];
-      const side = taken.size === 1 ? (taken.has("yes") ? "no" : "yes") : this.random() < 0.55 ? "yes" : "no";
+      // Otherwise friends bet like the odds say people should: few back a long shot.
+      const side = replay && taken.size === 1 ? (taken.has("yes") ? "no" : "yes") : this.random() * 10_000 < (await this.d.chain.priceBps(m.onchainId)).yes ? "yes" : "no";
       const amount = (100n + 50n * BigInt(Math.floor(this.random() * 7))) * USD; // $100 to $400
       this.lastBet.set(m.id, now);
       try {

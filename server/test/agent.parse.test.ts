@@ -76,7 +76,7 @@ describe("drafting a market", () => {
     expect(d.closeAt.toISOString()).toBe("2026-12-22T19:30:00.000Z"); // betting closes at kickoff
     expect(d.sourceMode).toBe("dual");
     expect(d.kind).toBe("player_stat");
-    expect(d.liquidity).toBe(10_000_000_000n); // 1,000 test USD for a circle market
+    expect(d.liquidity).toBe(500_000_000_000n); // 50,000 test USD: deep enough that no one bet swings it
     expect(d.p0Bps).toBe(5000);
     expect(d.question).toMatch(/Bukayo Saka/);
     expect(d.question).toMatch(/2\+ goals/);
@@ -91,7 +91,7 @@ describe("drafting a market", () => {
 
   it("matchday_market_gets_the_bigger_pot", async () => {
     const d = drafted(await draftMarket(claimOf("Saka will score"), { ...ctx, matchday: true }, draftDeps()));
-    expect(d.liquidity).toBe(50_000_000_000n);
+    expect(d.liquidity).toBe(500_000_000_000n);
   });
 
   it("team_win_and_total_goals_drafts", async () => {

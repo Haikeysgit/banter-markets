@@ -113,7 +113,7 @@ describe("Matchday", () => {
     );
     for (const m of rows) {
       expect(m.status).toBe("open"); // live on-chain, not a draft
-      expect(m.liquidity).toBe(MATCHDAY_LIQUIDITY); // 5,000 test USD pot
+      expect(m.liquidity).toBe(MATCHDAY_LIQUIDITY); // the house's pool
       expect(m.creatorId).toBeNull();
     }
     expect(t.created).toHaveLength(4);

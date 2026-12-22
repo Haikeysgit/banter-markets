@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agentState, markets } from "../db/schema.js";
 import { normalize, teamName } from "../football/names.js";
+import type { MarketSubject } from "../resolver/rules.js";
 import { insertDraft, replaceDraft } from "../markets/service.js";
 import type { ParsedClaim } from "./claim.js";
 import { draftMarket, type ChoiceOption, type DraftDeps, type PendingChoice } from "./draft.js";
@@ -143,6 +144,34 @@ export async function converse(d: AgentDeps, who: Speaker, text: string, opts: C
   return null;
 }
 
+/** What our data already settled, so a checker with an old memory (a player's last club) can't doubt it. */
+function lookedUp(subject: MarketSubject): string[] {
+  const { spec } = subject;
+  if (!("player" in spec) || !("fixture" in subject)) return [];
+  const club = teamName(spec.player.teamKey);
+  return [`${spec.player.name} plays for ${club} now and is the player the friend means`, `the match in the rule is ${club}'s, and is the one the friend means`];
+}
+
+/**
+ * The question as the checker should read it. When the friend didn't name the opponent ("his next
+ * game"), ours still does, and a checker can take that for a change: say "in that match" instead.
+ */
+function asTheyMeantIt(said: string, question: string): string {
+  const m = /^(.+) against (.+)\?$/.exec(question);
+  if (!m) return question;
+  const words = normalize(said).split(" ");
+  const named = normalize(m[2]).split(" ").some((w) => w.length > 2 && words.includes(w));
+  return named ? question : `${m[1]} in that match?`;
+}
+
+/** The only "difference" is the opponent the question names. The match was looked up, so that's no change. */
+function onlyNamesTheMatch(missing: string | undefined, question: string): boolean {
+  const opponent = normalize(/ against (.+)\?$/.exec(question)?.[1] ?? "");
+  if (!missing || !opponent) return false;
+  const rest = ` ${normalize(missing)} `.replace(` ${opponent} `, " ").trim().split(" ").filter(Boolean);
+  return rest.every((w) => /^(?:that|it|is|its|s|the|being|and|specific|specifically|only|opponent|opponents|match|game|against|versus|v|vs)$/.test(w));
+}
+
 async function redraft(d: AgentDeps, who: Speaker, claim: ParsedClaim, marketId: string | null, quiet = false, check?: { said: string; lost?: string; judge: boolean; earlier?: string }): Promise<AgentReply | null> {
   const now = d.now();
   const out = await draftMarket(claim, { userTz: who.userTz, nowUtc: now, circleId: who.circleId, creatorId: who.userId, matchday: who.matchday }, d.draft);
@@ -157,8 +186,9 @@ async function redraft(d: AgentDeps, who: Speaker, claim: ParsedClaim, marketId:
   // together with the question it changes.
   let note: string | undefined;
   if (check) {
-    const j = check.judge ? await d.llm?.judge(check.said, out.draft.question, out.draft.ruleText, check.earlier) : undefined;
-    const meaning = j?.meaning ?? (check.lost ? "different" : "same");
+    const j = check.judge ? await d.llm?.judge(check.said, asTheyMeantIt(check.said, out.draft.question), out.draft.ruleText, check.earlier, lookedUp(out.draft.subject as MarketSubject)) : undefined;
+    const found = j?.meaning ?? (check.lost ? "different" : "same");
+    const meaning = found === "different" && onlyNamesTheMatch(j?.missing ?? check.lost, out.draft.question) ? "same" : found;
     if (meaning === "different") {
       if (quiet) return null; // unprompted, only an exact match is worth interrupting for
       note = closest((j?.missing ?? check.lost)?.trim().replace(/[.!?]+$/, ""));
