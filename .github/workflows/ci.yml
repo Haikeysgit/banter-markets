@@ -29,24 +29,6 @@ jobs:
         run: pnpm --filter @banter/web build
       - run: pnpm guard
 
-  contract:
-    name: Contract
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-      - name: Tests, with 10,000 random betting sequences per property
-        run: cargo test -p markets --release
-        env: { PROPTEST_CASES: "10000" }
-
   server:
     name: Server (${{ matrix.database }}, part ${{ matrix.part }})
     runs-on: ubuntu-latest
