@@ -1,0 +1,17 @@
+# Keys and local data must never reach an image.
+.data
+**/.env
+**/.env.*
+.git
+.claude
+.superpowers
+.gstack
+.impeccable
+**/node_modules
+**/dist
+**/test-results
+target
+spikes
+design
+docs
+spec

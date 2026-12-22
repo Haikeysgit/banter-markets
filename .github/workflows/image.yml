@@ -1,0 +1,48 @@
+# Builds the image the host runs and starts it as the host would: production mode, real Postgres,
+# throwaway keys. Only when the image itself may have changed, because a real start talks to the
+# free data sources.
+name: Image
+on:
+  push:
+    paths: [Dockerfile, .dockerignore, .github/workflows/image.yml, pnpm-lock.yaml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t banter .
+      - name: No keys or local data inside
+        run: |
+          docker run --rm --entrypoint sh banter -c 'ls -A /app/.data; find /app -name "keys.json" -not -path "*/node_modules/*"; find /app -name ".env" -not -path "*/node_modules/*"' | tee found.txt
+          test ! -s found.txt
+      - name: It refuses to start without its secrets
+        run: |
+          ! docker run --rm banter 2> refused.txt
+          grep -q "DATABASE_URL is required" refused.txt
+      - name: It starts and serves the app
+        run: |
+          keys=$(docker run --rm --entrypoint node banter --input-type=module -e 'import { Keypair } from "@stellar/stellar-sdk"; console.log(JSON.stringify(Object.fromEntries(["admin","house","resolver","sponsor","issuer"].map((r) => [r, Keypair.random().secret()]))))')
+          echo "::add-mask::$keys"
+          docker run -d --name app --network host --memory 512m -e DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres -e WEB_ORIGIN=https://banter.example.dev -e BANTER_KEYS="$keys" banter
+          for i in $(seq 1 60); do curl -sf localhost:8787/api/health > /dev/null && break; sleep 1; done
+          curl -sf localhost:8787/api/health
+          curl -sf localhost:8787/ | grep -q "<title>Banter Markets</title>"
+          curl -sf localhost:8787/c/anything | grep -q "<title>Banter Markets</title>"
+          curl -sf localhost:8787/manifest.webmanifest > /dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8787/api/me)" = 401
+          sleep 45
+          docker stats --no-stream app | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$(docker inspect -f '{{.State.Running}}' app)" = true
+      - name: What it logged
+        if: always()
+        run: docker logs app 2>&1 | grep -v '"level":30' | cut -c1-300 | tail -60
