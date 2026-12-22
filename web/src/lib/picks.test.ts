@@ -6,7 +6,7 @@ import { homePicks } from "./picks";
 const m = (id: string, kind: string, question = "", status = "open") => ({ id, kind, question, status }) as MarketCard;
 
 it("home_leads_with_a_scorer_then_the_relegation_argument", () => {
-  const all = [m("1", "team_win"), m("2", "player_stat", "", "resolved_yes"), m("3", "season", "Will Arsenal win the Premier League 2026-27?"), m("4", "player_stat"), m("5", "season", "Will Manchester United be relegated from the Premier League?")];
+  const all = [m("1", "team_win"), m("2", "player_stat", "", "resolved_yes"), m("3", "season", "Will Arsenal win the Premier League 2026-27?"), m("4", "player_stat"), m("5", "season", "Will Manchester United be relegated this season?")];
   expect(homePicks(all).map((x) => x.id)).toEqual(["4", "5"]);
 });
 

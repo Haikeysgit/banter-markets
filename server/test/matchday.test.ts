@@ -87,7 +87,7 @@ describe("featured public markets", () => {
     const live = await t.db.select().from(markets).where(isNull(markets.circleId));
     expect(live.map((m) => m.kind).sort()).toEqual(["both_teams_score", "player_stat", "season", "season", "team_win", "total_goals"]);
     // Season-long: the title race, and the one everybody argues about.
-    expect(live.filter((m) => m.kind === "season").map((m) => m.question).sort()).toEqual(["Will Arsenal win the Premier League 2026-27?", "Will Manchester United be relegated from the Premier League?"]);
+    expect(live.filter((m) => m.kind === "season").map((m) => m.question).sort()).toEqual(["Will Arsenal win the Premier League 2026-27?", "Will Manchester United be relegated this season?"]);
     for (const m of live) if (m.kind !== "season") expect(m.p0Bps, m.kind).toBe(odds[m.kind]);
     expect(new Set(live.filter((m) => m.kind !== "season").map((m) => (m.subject as { fixture: { key: string } }).fixture.key)).size).toBeGreaterThan(1);
     expect(await runFeatured(deps)).toBe(0); // the board is full

@@ -136,7 +136,7 @@ export async function draftSeason(
         rule = `YES if ${me.name} finish 1st to 4th in ${finalTable}. ${tail}`;
         break;
       case "relegated":
-        question = `Will ${me.name} be relegated from ${the}?`;
+        question = `Will ${me.name} be relegated this season?`;
         rule = `YES if ${me.name} finish in the bottom ${opts.relegation} (the automatic relegation places) of ${finalTable}${PLAYOFF.has(league) ? "; the relegation play-off place is not relegated" : ""}. ${tail}`;
         break;
       case "above":

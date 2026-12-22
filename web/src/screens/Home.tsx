@@ -115,7 +115,8 @@ export function Home() {
       <div className="pad">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div className="hello">
-            {greeting()}, @{handle}
+            {greeting()},{" "}
+            <span>@{handle}</span>
           </div>
           <Link to="/profile" style={{ textDecoration: "none" }} aria-label="Profile">
             <Avatar handle={handle} size={40} />

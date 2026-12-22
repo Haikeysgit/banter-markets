@@ -341,3 +341,28 @@ test("home_screen_card_shows_on_phones_once", async ({ browser }) => {
   const manifest = await (await laptop.page.request.get("/manifest.webmanifest")).json();
   for (const i of manifest.icons) expect((await laptop.page.request.get(i.src)).headers()["content-type"]).toBe("image/png");
 });
+
+test("a_bet_on_home_shows_yes_and_no_without_scrolling", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await signUp(page, handle("ada"));
+  await expect(page).toHaveURL(/home/);
+  // Three circles above it, and the longest card we make: season-long, settled from one source.
+  const circle = (n: number) => ({ id: `c${n}`, name: `Circle ${n}`, inviteCode: "x", ownerId: "o", isDemo: false, agentListens: true, members: 4, liveMarkets: 1, lastMessage: null });
+  const none = { paidIn: "0", payout: "0" };
+  const market = {
+    id: "m1", creatorId: null, shared: false, circleId: null, question: "Will Manchester United be relegated from the Premier League?", kind: "season", ruleText: "YES if they finish in the bottom 3.", sourceMode: "single",
+    closeAt: new Date(Date.now() + 150 * 86_400_000).toISOString(), status: "open", liquidity: "1", p0Bps: 5600, createdTx: null, season: { league: "Premier League", label: "2026-27" }, art: { badges: [{ name: "Manchester United" }] },
+    yesBps: 5600, pot: "0", whoIsIn: [], betCount: 0, recentBets: [], mine: { yes: { paidIn: "500000000", payout: "890000000" }, no: none },
+  };
+  await page.route("**/api/circles", (r) => r.fulfill({ json: { circles: [1, 2, 3].map(circle) } }));
+  await page.route("**/api/me/bets", (r) => r.fulfill({ json: { markets: [market] } }));
+  await page.reload();
+  const no = page.locator('[data-market="m1"]').getByRole("button", { name: /^No/ });
+  await expect(no).toBeVisible();
+  await page.waitForTimeout(500);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  const [button, bar] = [(await no.boundingBox())!, (await page.locator("nav").filter({ hasText: "Matchday" }).last().boundingBox())!];
+  expect(button.y + button.height).toBeLessThanOrEqual(bar.y);
+  await expect(page.locator('[data-market="m1"]')).toContainText("Single source"); // still said before anyone bets
+});

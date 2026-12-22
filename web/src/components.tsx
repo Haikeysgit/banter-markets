@@ -109,14 +109,17 @@ export const localTime = (iso: string) =>
 // ---------- market card ----------
 
 /** The full settlement rule, folded behind a small link (owner, 2026-12-21: cards stay clean). */
-export function Rules({ text, label = "Rules" }: { text: string; label?: string }) {
+export function Rules({ text, label = "Rules", single }: { text: string; label?: string; single?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="rules-link" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? "Hide rules" : label}
-        <Icon name="chev" size={12} style={{ transform: open ? "rotate(90deg)" : undefined }} />
-      </button>
+      <div className="rules-row">
+        <button type="button" className="rules-link" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Hide rules" : label}
+          <Icon name="chev" size={12} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+        </button>
+        {single && <span title="One data source settles this market">Single source</span>}
+      </div>
       {open && <div className="rule">{text}</div>}
     </>
   );
@@ -130,6 +133,9 @@ const STATUS: Record<Card["status"], string | undefined> = {
   resolved_no: "Settled NO",
   void: "Void, refunded",
 };
+
+/** "30 May": months away, the hour doesn't help anyone. */
+const localDay = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
 /** "You: NO $10.00 · pays $26.32", for each side the viewer holds. */
 export function MyPosition({ m }: { m: Card }) {
@@ -204,7 +210,7 @@ export function MarketCard({ m, onBet, pays }: { m: Card; onBet?: (side: "yes" |
             {m.question}
           </div>
           <div className="mk-sub">
-            {m.match ? `${m.match.home} v ${m.match.away} · ` : m.season ? `${m.season.league} ${m.season.label} · ` : ""}Closes {localTime(m.closeAt)}
+            {m.match ? `${m.match.home} v ${m.match.away} · ` : m.season ? `${m.season.league} · ` : ""}Closes {m.season ? localDay(m.closeAt) : localTime(m.closeAt)}
           </div>
         </div>
         <div className="chance">
@@ -212,12 +218,7 @@ export function MarketCard({ m, onBet, pays }: { m: Card; onBet?: (side: "yes" |
           <small>chance</small>
         </div>
       </div>
-      {m.sourceMode === "single" && (
-        <div style={{ marginTop: 8 }}>
-          <span className="tag single">Single source</span>
-        </div>
-      )}
-      <Rules text={m.ruleText} />
+      <Rules text={m.ruleText} single={m.sourceMode === "single"} />
       {status && <p className="mk-status">{status}</p>}
       {open && onBet && (
         <div className="yn">
@@ -263,12 +264,7 @@ export function DraftCard({ m, onCreate, onSkip, busy }: { m: Card; onCreate: ()
           <div className="mk-sub">Closes {localTime(m.closeAt)}</div>
         </div>
       </div>
-      {m.sourceMode === "single" && (
-        <div style={{ marginTop: 8 }}>
-          <span className="tag single">Single source</span>
-        </div>
-      )}
-      <Rules text={m.ruleText} />
+      <Rules text={m.ruleText} single={m.sourceMode === "single"} />
       <div className="mk-sub" style={{ marginTop: 8 }}>
         Opening chance {percent(m.p0Bps)}.
       </div>
