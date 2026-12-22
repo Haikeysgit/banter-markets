@@ -15,6 +15,7 @@ import { FplProvider } from "../football/fpl.js";
 import { replayFetch } from "../football/replayProvider.js";
 import type { Fixture } from "../football/types.js";
 import { insertDraft, isReplay } from "../markets/service.js";
+import { livePrice } from "../pricing/sources.js";
 import { canonicalJson, evidenceFor, sha256Hex, type Reading } from "../resolver/evidence.js";
 import { settle, type MarketSpec, type MatchSubject } from "../resolver/rules.js";
 import { payOne, recordResolution, scoreLine, type ResolverDeps } from "../resolver/worker.js";
@@ -99,7 +100,7 @@ async function openReplay(d: DemoDeps, user: { id: string }, circleId: string): 
     sourceMode: "dual",
     closeAt: new Date(now.getTime() + REPLAY_WINDOW_MS + OPENING_MS),
     liquidity: CIRCLE_LIQUIDITY,
-    p0Bps: 5000,
+    p0Bps: await livePrice(providers(d.replayDir).espn)(spec, f), // the match's own price, recorded from before kickoff
   });
   try {
     const tx = await d.chain.createMarket({ onchainId: m.onchainId, closeTs: Math.floor(m.closeAt.getTime() / 1000), liquidity: m.liquidity, p0Bps: m.p0Bps, metaHash: m.metaHash });

@@ -5,6 +5,8 @@ import { createDb } from "../src/db/client.js";
 import { bets, circleMembers, circles, markets, messages, users } from "../src/db/schema.js";
 import { DemoBettors } from "../src/demo/bettors.js";
 import { settleDueReplays, startReplay } from "../src/demo/replay.js";
+import { EspnProvider } from "../src/football/espn.js";
+import { replayFetch } from "../src/football/replayProvider.js";
 import { watchFixtures } from "../src/resolver/fixtureWatch.js";
 import { Resolver, type ResolverDeps } from "../src/resolver/worker.js";
 import { DEMO_FRIENDS, joinDemo, prepareDemo, type DemoDeps } from "../src/demo/seed.js";
@@ -185,6 +187,24 @@ describe("judge demo kit", () => {
     const t = await setup();
     const both = await Promise.allSettled([startReplay(t.deps, t.judge), startReplay(t.deps, t.judge)]);
     expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+  });
+
+  it("a_replay_opens_at_the_price_from_before_that_match", async () => {
+    // Chelsea were outsiders at home to Liverpool: +235, +285 and +105 without the margin is 28%.
+    const t = await setup();
+    const { marketId } = await startReplay(t.deps, t.judge);
+    const [m] = await t.db.select().from(markets).where(eq(markets.id, marketId));
+    expect(m.question).toMatch(/Will Chelsea beat Liverpool/);
+    expect(m.p0Bps).toBeGreaterThan(2700);
+    expect(m.p0Bps).toBeLessThan(2900);
+  });
+
+  it("every_recorded_match_has_its_real_price", async () => {
+    const espn = new EspnProvider(replayFetch("../fixtures/replay"), ["eng.1"]);
+    const all = (await espn.getFixtures(new Date("2026-12-05T00:00:00Z"), new Date("2026-12-14T23:59:59Z"))).filter((f) => f.status === "finished");
+    const lines = await Promise.all(all.map((f) => espn.matchLine(f.providerIds.espn)));
+    expect(all).toHaveLength(20);
+    expect(all.filter((_, i) => !lines[i]).map((f) => f.key)).toEqual([]);
   });
 
   it("a_voided_replay_says_so", async () => {

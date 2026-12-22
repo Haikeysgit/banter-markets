@@ -190,6 +190,36 @@ test("passkey_sign_up_bet_and_sign_back_in", async ({ browser }) => {
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page).toHaveURL(/\/home/);
   await expect(page.locator(".hello")).toContainText(`@${h}`);
+
+  // Trying the demo on the same phone never takes over the real account: Log in still means the passkey.
+  const logOut = async () => {
+    await page.goto("/profile");
+    await page.getByRole("button", { name: "Log out" }).first().click();
+    await page.locator(".sheet.on").getByRole("button", { name: "Log out" }).click();
+    await expect(page).toHaveURL("http://localhost:5174/");
+  };
+  await logOut();
+  await page.getByRole("button", { name: "Try the demo" }).click();
+  await expect(page).toHaveURL(/\/c\//, { timeout: 30_000 });
+  await logOut();
+  await page.getByRole("link", { name: "Log in" }).click();
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page.locator(".hello")).toContainText(`@${h}`);
+  // The demo account isn't lost either: it has its own button.
+  await logOut();
+  await page.goto("/start?mode=signin");
+  await page.getByRole("button", { name: "Go back to the demo account" }).click();
+  await expect(page.locator(".hello")).toContainText("@guest_");
+  // Phones that tried the demo before this was fixed have its key saved in the passkey's place.
+  await logOut();
+  await page.evaluate(() => {
+    localStorage.setItem("banter.wallet", localStorage.getItem("banter.demo")!);
+    localStorage.removeItem("banter.demo");
+  });
+  await page.goto("/start?mode=signin");
+  if (process.env.SHOT_LOGIN) await page.setViewportSize({ width: 390, height: 844 }), await page.screenshot({ path: process.env.SHOT_LOGIN });
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page.locator(".hello")).toContainText(`@${h}`);
 });
 
 test("shared_link_lets_a_friend_bet_without_joining_the_circle", async ({ browser }) => {

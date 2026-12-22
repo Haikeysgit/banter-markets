@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { Icon } from "../icons";
 import { Logo } from "../components";
 import { ApiError } from "../lib/api";
-import { canUsePasskey, hasDemoKeyHere, signIn, signUp } from "../lib/wallet";
+import { canUsePasskey, hasDemoKeyHere, signIn, signInDemo, signUp } from "../lib/wallet";
 
 const HANDLE = /^[a-z0-9_]{3,20}$/;
 
@@ -153,7 +153,11 @@ export function Start() {
               <Icon name="auth" />
               {busy ? "Check your phone…" : "Log in"}
             </button>
-            {hasDemoKeyHere() && <p className="muted start-note">This browser's demo wallet signs you in too.</p>}
+            {hasDemoKeyHere() && (
+              <button className="btn ghost block" style={{ marginTop: 10 }} type="button" disabled={busy} onClick={() => run(() => signInDemo(), "go")}>
+                Go back to the demo account
+              </button>
+            )}
           </>
         )}
 

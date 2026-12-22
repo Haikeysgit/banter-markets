@@ -1,32 +1,51 @@
 // The user's wallet on this device: sign up, sign back in, and sign bets.
 // - Passkey wallets live in the device's secure hardware; any device with the passkey can sign in.
 // - Demo wallets keep an Ed25519 key in this browser (labeled "demo wallet"); it never leaves it.
+// The two are kept apart, so trying the demo never replaces the passkey account, or the other way round.
 import { Keypair } from "@stellar/stellar-sdk";
 
 import { api, type Me, type Prepared, type User } from "./api";
 import { assert, createPasskey, passkeySigner, passkeysSupported } from "./passkey";
 import { checkBetEntries, demoSigner, signEntries, type BetIntent, type WalletSigner } from "./sign";
 
-const KEY = "banter.wallet";
-type Stored = { kind: "passkey"; credentialId: string; publicKey: string } | { kind: "demo"; secret: string };
+const PASSKEY = "banter.wallet";
+const DEMO = "banter.demo";
+type Passkey = { kind: "passkey"; credentialId: string; publicKey: string };
+type Demo = { kind: "demo"; secret: string };
 
 const toHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 const b64urlToBytes = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
 
-function stored(): Stored | null {
+function read(key: string): Passkey | Demo | null {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? "null");
+    return JSON.parse(localStorage.getItem(key) ?? "null");
   } catch {
     return null;
   }
 }
-const store = (s: Stored) => localStorage.setItem(KEY, JSON.stringify(s));
+const store = (s: Passkey | Demo) => localStorage.setItem(s.kind === "demo" ? DEMO : PASSKEY, JSON.stringify(s));
+
+function storedPasskey(): Passkey | null {
+  const s = read(PASSKEY);
+  return s?.kind === "passkey" ? s : null;
+}
+/** This browser's demo key. Older visits kept it in the passkey's place: move it out before that is reused. */
+function storedDemo(): Demo | null {
+  const old = read(PASSKEY);
+  if (old?.kind === "demo") {
+    store(old);
+    localStorage.removeItem(PASSKEY);
+  }
+  const s = read(DEMO);
+  return s?.kind === "demo" ? s : null;
+}
 
 export const canUsePasskey = passkeysSupported;
-export const hasDemoKeyHere = () => stored()?.kind === "demo";
+export const hasDemoKeyHere = () => storedDemo() !== null;
 
 /** Create the wallet (the server deploys it, sponsor pays) and the account, with the first $1,000. */
 export async function signUp(handle: string, kind: "passkey" | "demo") {
+  storedDemo(); // moves an older demo key out of the way first
   if (kind === "passkey") {
     const pk = await createPasskey(handle);
     const res = await api<{ user: User; faucet: { hash?: string; error?: string } }>("/accounts/register", { body: { handle, signer: { kind, ...pk } } });
@@ -41,17 +60,24 @@ export async function signUp(handle: string, kind: "passkey" | "demo") {
   return res;
 }
 
-/** Sign back in by signing a one-time challenge with the passkey or this browser's demo key. */
+const newChallenge = async () => (await api<{ challenge: string }>("/accounts/challenge", { body: {} })).challenge;
+
+/** Back to this browser's demo account, by signing a one-time challenge with its key. */
+export async function signInDemo(): Promise<User> {
+  const s = storedDemo();
+  if (!s) throw new Error("There's no demo account in this browser.");
+  const challenge = await newChallenge();
+  const kp = Keypair.fromSecret(s.secret);
+  const signature = toHex(kp.sign(Buffer.from(b64urlToBytes(challenge))));
+  return (await api<{ user: User }>("/accounts/login", { body: { kind: "demo", publicKey: toHex(kp.rawPublicKey()), challenge, signature } })).user;
+}
+
+/** Log in: always the passkey account, never a demo one. */
 export async function signIn(): Promise<User> {
-  const { challenge } = await api<{ challenge: string }>("/accounts/challenge", { body: {} });
-  const s = stored();
-  if (s?.kind === "demo") {
-    const kp = Keypair.fromSecret(s.secret);
-    const signature = toHex(kp.sign(Buffer.from(b64urlToBytes(challenge))));
-    return (await api<{ user: User }>("/accounts/login", { body: { kind: "demo", publicKey: toHex(kp.rawPublicKey()), challenge, signature } })).user;
-  }
+  storedDemo(); // moves an older demo key out of the way first
+  const challenge = await newChallenge();
   // Any passkey saved for this site can answer; the server knows whose it is.
-  const a = await assert(challenge, s?.kind === "passkey" ? s.credentialId : undefined);
+  const a = await assert(challenge, storedPasskey()?.credentialId);
   const { user } = await api<{ user: User & { signerPublicKey: string | null; credentialId: string | null } }>("/accounts/login", {
     body: { kind: "passkey", challenge, credentialId: a.credentialId, authenticatorData: a.authenticatorData, clientDataJSON: a.clientDataJSON, signature: a.signature },
   });
@@ -67,8 +93,8 @@ export function signerFor(user: Me["user"] & { signerPublicKey?: string | null; 
     if (!user.signerPublicKey || !user.credentialId) throw new Error("This account's passkey details are missing. Sign in again.");
     return passkeySigner({ credentialId: user.credentialId, publicKey: user.signerPublicKey });
   }
-  const s = stored();
-  if (s?.kind !== "demo") throw new Error("This demo wallet's key is on another browser. Sign in there to take a side.");
+  const s = storedDemo();
+  if (!s) throw new Error("This demo wallet's key is on another browser. Sign in there to take a side.");
   return demoSigner(Keypair.fromSecret(s.secret));
 }
 
