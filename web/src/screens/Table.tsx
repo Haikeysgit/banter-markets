@@ -81,7 +81,7 @@ export function Table({ open, onClose, circle }: { open: boolean; onClose: () =>
               ))}
             </ol>
           )}
-          <p className="tb-note">{circle ? "Only members of this circle see this table. " : "Counts public Matchday markets only, never bets made inside a circle. "}Refunded markets don't count.</p>
+          <p className="tb-note">{circle ? "Only members of this circle see this table. " : "Counts public Matchday markets only, never anything inside a circle. "}Refunded markets don't count.</p>
         </>
       )}
     </Panel>

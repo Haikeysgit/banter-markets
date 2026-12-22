@@ -74,7 +74,7 @@ export function SharedMarket() {
                   <b>@{w.handle}</b>
                   <br />
                   <span className="muted" style={{ fontSize: 12.5 }}>
-                    Bet {formatUsd(BigInt(w.stake))}
+                    Put in {formatUsd(BigInt(w.stake))}
                   </span>
                 </span>
                 <span style={{ textAlign: "right" }}>
@@ -109,7 +109,7 @@ export function SharedMarket() {
             )}
           </div>
         )}
-        <p className="fine">Testnet only. Bets use free test dollars, never real money.</p>
+        <p className="fine">Testnet only. Everything uses free test dollars, never real money.</p>
       </div>
       <BetSheet bet={bet} onClose={() => setBet(null)} />
     </section>

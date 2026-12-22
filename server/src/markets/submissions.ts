@@ -172,10 +172,10 @@ export class Submissions {
 }
 
 export const betLedger = new Submissions(betSubmissions, {
-  missing: "Signed bet is missing.",
-  prepareFirst: "Prepare the bet first.",
+  missing: "The signature is missing.",
+  prepareFirst: "Start again from the market.",
   unknown: "a bet has no answer from the network yet; it will be checked again",
-  failed: "That bet didn't go through. Nothing was charged; try again.",
+  failed: "That didn't go through. Nothing was charged; try again.",
 });
 
 export const withdrawalLedger = new Submissions(withdrawals, {

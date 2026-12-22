@@ -11,12 +11,12 @@ export function summary(s: Shared): { title: string; description: string } {
   const m = s.market;
   if (s.receipt) {
     const r = s.receipt;
-    if (r.outcome === "void") return { title: `Voided: ${m.question}`, description: "This market was voided. Everyone who bet got their money back." };
+    if (r.outcome === "void") return { title: `Voided: ${m.question}`, description: "This market was voided. Everyone got their money back." };
     const who = r.winners.length ? `${r.winners.map((w) => `@${w.handle}`).slice(0, 3).join(", ")} called it.` : "Nobody called this one.";
     return { title: `Settled ${r.outcome.toUpperCase()}: ${m.question}`, description: `${who} Paid on Stellar testnet.` };
   }
   const pct = Math.round(m.yesBps / 100);
-  return { title: m.question, description: `YES ${pct}% · ${usd(BigInt(m.pot))} in · Bet with friends on Banter Markets (Stellar testnet).` };
+  return { title: m.question, description: `YES ${pct}% · ${usd(BigInt(m.pot))} in · Pick a side on Banter Markets (Stellar testnet).` };
 }
 
 export function sharePage(s: Shared, o: { origin: string; path: string; indexHtml?: string }): string {

@@ -9,13 +9,13 @@ import { formatSigned, formatUsd } from "../lib/money";
 
 const FILTERS: { key: "all" | LedgerRow["kind"]; label: string }[] = [
   { key: "all", label: "All" },
-  { key: "bet", label: "Bets" },
+  { key: "bet", label: "Positions" },
   { key: "payout", label: "Payouts" },
   { key: "refund", label: "Refunds" },
   { key: "withdrawal", label: "Withdrawals" },
   { key: "faucet", label: "Top-ups" },
 ];
-const LABEL: Record<LedgerRow["kind"], string> = { bet: "Bet", payout: "Payout", refund: "Refund", withdrawal: "Withdrawal", faucet: "Free test dollars" };
+const LABEL: Record<LedgerRow["kind"], string> = { bet: "Position", payout: "Payout", refund: "Refund", withdrawal: "Withdrawal", faucet: "Free test dollars" };
 
 const STATE: Record<NonNullable<LedgerRow["state"]>, string> = { open: "Open", won: "Won", lost: "Lost", refunded: "Refunded" };
 
@@ -87,12 +87,12 @@ export function Ledger() {
         ) : (
           <div className="card empty">
             <b>Nothing here yet</b>
-            <p>Bets, payouts and top-ups show here with their Stellar links.</p>
+            <p>Positions, payouts and top-ups show here with their Stellar links.</p>
           </div>
         )}
         {differs && !hidden && (
           <p className="muted" style={{ fontSize: 12.5, marginTop: 12 }}>
-            Ledger total {formatUsd(total!)}; balance {formatUsd(bal.data!)}. Money sent in from other wallets, and bets still settling, show up in the balance first.
+            Ledger total {formatUsd(total!)}; balance {formatUsd(bal.data!)}. Money sent in from other wallets, and positions still settling, show up in the balance first.
           </p>
         )}
       </div>

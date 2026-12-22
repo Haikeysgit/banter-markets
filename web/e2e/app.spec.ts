@@ -67,7 +67,7 @@ test("two_users_see_odds_update_within_3s", async ({ browser }) => {
   // Ada bets the maximum on YES; Tunde's screen moves within 3 seconds.
   await a.page.getByRole("button", { name: /^Yes/ }).last().click();
   await a.page.getByLabel("Amount in dollars").fill("500");
-  await a.page.getByRole("button", { name: "Confirm bet" }).click();
+  await a.page.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(a.page.getByText("You're in.")).toBeVisible();
   await expect(bChance).not.toHaveText("50%", { timeout: 3000 });
   await expect(b.page.getByText(new RegExp(`@${a.h} took YES`))).toBeVisible({ timeout: 3000 });
@@ -82,7 +82,7 @@ test("bet_sheet_shows_locked_payout_equal_to_event_shares", async ({ browser }) 
   await expect(a.page.locator(".win b")).toHaveText(/^\$\d+\.\d\d$/); // the live quote has arrived
   const quoted = (await a.page.locator(".win b").textContent())!.trim();
   expect(quoted).toMatch(/^\$\d+\.\d\d$/);
-  await a.page.getByRole("button", { name: "Confirm bet" }).click();
+  await a.page.getByRole("button", { name: "Confirm", exact: true }).click();
   // The payout the sheet promised is the one locked on-chain and the one the card shows.
   await expect(a.page.getByText(`Payout locked: ${quoted} if YES.`)).toBeVisible();
   await a.page.getByRole("button", { name: "Back to chat" }).click();
@@ -102,7 +102,7 @@ test("a_dropped_connection_never_charges_twice", async ({ browser }) => {
   });
   await a.page.getByRole("button", { name: /^Yes/ }).last().click();
   await expect(a.page.locator(".win b")).toHaveText(/^\$\d+\.\d\d$/);
-  await a.page.getByRole("button", { name: "Confirm bet" }).click();
+  await a.page.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(a.page.getByText("You're in.")).toBeVisible({ timeout: 15_000 });
   expect(sends).toBe(2);
   await a.page.getByRole("button", { name: "Back to chat" }).click();
@@ -148,14 +148,14 @@ test("amount_input_rejects_malformed", async ({ browser }) => {
   await liveMarket(a.page);
   await a.page.getByRole("button", { name: /^Yes/ }).last().click();
   const amount = a.page.getByLabel("Amount in dollars");
-  const confirm = a.page.getByRole("button", { name: "Confirm bet" });
+  const confirm = a.page.getByRole("button", { name: "Confirm", exact: true });
   for (const bad of ["1,000", "10abc", "-5", "10.555", "0"]) {
     await amount.fill(bad);
     await expect(confirm, bad).toBeDisabled();
     await expect(a.page.locator(".sheet.on .err")).toBeVisible();
   }
   await amount.fill("600");
-  await expect(a.page.locator(".sheet.on .err")).toHaveText("The most you can bet on one market is $500.00.");
+  await expect(a.page.locator(".sheet.on .err")).toHaveText("The most you can put on one market is $500.00.");
   await amount.fill("12.50");
   await expect(confirm).toBeEnabled();
 });
@@ -179,7 +179,7 @@ test("passkey_sign_up_bet_and_sign_back_in", async ({ browser }) => {
   await newCircle(page, "Passkey FC");
   await liveMarket(page);
   await page.getByRole("button", { name: /^Yes/ }).last().click();
-  await page.getByRole("button", { name: "Confirm bet" }).click();
+  await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(page.getByText("You're in.")).toBeVisible();
   // Log out, then back in with the same passkey: the server checks the signature for real.
   await page.goto("/profile");
@@ -213,7 +213,7 @@ test("shared_link_lets_a_friend_bet_without_joining_the_circle", async ({ browse
   await page.getByRole("button", { name: "Let's go" }).click();
   await expect(page).toHaveURL(new RegExp(path));
   await page.getByRole("button", { name: /^Yes/ }).click();
-  await page.getByRole("button", { name: "Confirm bet" }).click();
+  await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(page.getByText("You're in.")).toBeVisible();
   // Still not in the circle.
   await page.goto(url);
@@ -242,7 +242,7 @@ test("an_old_payout_is_never_shown_for_a_new_amount", async ({ browser }) => {
   await liveMarket(a.page);
   await a.page.locator(".card.mk .yes").last().click();
   const payout = a.page.locator(".win b");
-  const confirm = a.page.getByRole("button", { name: "Confirm bet" });
+  const confirm = a.page.getByRole("button", { name: "Confirm", exact: true });
   await expect(payout).toContainText("$");
   await expect(confirm).toBeEnabled();
   // The next price is slow to arrive: the $10 payout must not stand in for $100.

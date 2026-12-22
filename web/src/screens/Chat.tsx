@@ -223,7 +223,7 @@ function ReplayChip() {
   };
   return (
     <button className="replay" type="button" onClick={run} disabled={busy}>
-      <Icon name="clock" size={14} /> {busy ? "Opening a replay…" : "See a bet settle in 1 min"}
+      <Icon name="clock" size={14} /> {busy ? "Opening a replay…" : "See a market settle in 1 min"}
     </button>
   );
 }
@@ -233,7 +233,7 @@ function ShareButton({ m }: { m: Card }) {
   const share = async () => {
     try {
       const { url } = await api<{ url: string }>(`/markets/${m.id}/share`, { body: {} });
-      if (navigator.share) await navigator.share({ title: m.question, text: `${m.question} Bet with me on Banter Markets.`, url }).catch(() => {});
+      if (navigator.share) await navigator.share({ title: m.question, text: `${m.question} Pick a side with me on Banter Markets.`, url }).catch(() => {});
       else {
         await navigator.clipboard.writeText(url);
         toast("Share link copied");
@@ -258,7 +258,7 @@ function BetLines({ m }: { m: Card }) {
     <>
       {older > 0 && !open && (
         <button type="button" className="sys fold" onClick={() => setOpen(true)}>
-          {older} more {older === 1 ? "bet" : "bets"} · YES {Math.round(m.yesBps / 100)}%
+          {older} more {older === 1 ? "position" : "positions"} · YES {Math.round(m.yesBps / 100)}%
         </button>
       )}
       {(open ? m.whoIsIn.map((w) => ({ ...w, at: "" })) : m.recentBets).map((b, i) => (

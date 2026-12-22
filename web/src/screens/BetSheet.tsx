@@ -40,8 +40,8 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
   const perBet = me.data ? BigInt(me.data.user.perBetLimit) : 0n;
   const left = me.data ? BigInt(me.data.leftToday) : 0n;
   let problem: string | null = "error" in parsed ? parsed.error : null;
-  if (!problem && stake > perBet) problem = `The most you can bet on one market is ${formatUsd(perBet)}.`;
-  if (!problem && bal.data !== undefined && stake > bal.data) problem = `You have ${formatUsd(bal.data)}. Bet that or less.`;
+  if (!problem && stake > perBet) problem = `The most you can put on one market is ${formatUsd(perBet)}.`;
+  if (!problem && bal.data !== undefined && stake > bal.data) problem = `You have ${formatUsd(bal.data)}. Pick that or less.`;
   if (!problem && stake > left) problem = `That would pass your daily limit. ${formatUsd(left)} left today.`;
 
   // A price only counts for the exact market, side and amount it was asked for: never show, or
@@ -119,9 +119,9 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
     } catch (e) {
       if (e instanceof UnsureError) {
         if (here()) return setPhase({ kind: "unsure", signed, least, quoted: frozen });
-        return toast("We couldn't confirm your last bet yet. Check your activity before betting again.");
+        return toast("We couldn't confirm your last position yet. Check your ledger before trying again.");
       }
-      if (!here()) return toast(`Your bet didn't go through: ${(e as Error).message}`);
+      if (!here()) return toast(`Your position didn't go through: ${(e as Error).message}`);
       if (e instanceof ApiError && e.extra.code === "odds_moved") return oddsMoved(e, frozen);
       setErr((e as Error).message);
       setPhase({ kind: "form" });
@@ -139,7 +139,7 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
           <h2 className="done-h">You're in.</h2>
           <p>
             Payout locked: {formatUsd(phase.paid)} if {side.toUpperCase()}.
-            {phase.paid < phase.quoted && ` The odds moved a little while it landed: quoted ${formatUsd(phase.quoted)}, filled at ${formatUsd(phase.paid)}.`}
+            {phase.paid < phase.quoted && ` The price moved a little while it landed: quoted ${formatUsd(phase.quoted)}, filled at ${formatUsd(phase.paid)}.`}
           </p>
           <p style={{ marginTop: 8 }}>
             <TxLink href={phase.tx} />
@@ -153,7 +153,7 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
           <div className="ok">
             <Icon name="check" size={26} />
           </div>
-          <h2 className="done-h">Bet placed.</h2>
+          <h2 className="done-h">Position placed.</h2>
           <p>
             Pays at least {formatUsd(phase.least)} if {side.toUpperCase()}. Locking your exact payout on Stellar, a few seconds…
           </p>
@@ -170,7 +170,7 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
             <Icon name="info" size={26} />
           </div>
           <h2 className="done-h">Still checking.</h2>
-          <p>We haven't heard back about your {formatUsd(stake)} bet, so it may have gone in. Checking again can't charge you twice.</p>
+          <p>We haven't heard back about your {formatUsd(stake)} position, so it may have gone in. Checking again can't charge you twice.</p>
           <button className="btn primary block" style={{ marginTop: 16 }} type="button" onClick={() => send(phase.signed, phase.least, phase.quoted)}>
             Check again
           </button>
@@ -213,12 +213,12 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
               <b>{payout !== undefined && !problem ? formatUsd(payout) : "…"}</b>
               {payout !== undefined && !problem && (
                 <small>
-                  Includes your {formatUsd(stake)} stake · profit {formatUsd(payout - stake)}
+                  Includes the {formatUsd(stake)} you put in · profit {formatUsd(payout - stake)}
                 </small>
               )}
             </div>
             <div style={{ textAlign: "right" }}>
-              <small>Locked when your bet confirms</small>
+              <small>Locked when it confirms</small>
               {payout !== undefined && !problem && <Naira stroops={payout} />}
             </div>
           </div>
@@ -242,7 +242,7 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
           </div>
           {phase.kind === "moved" && (
             <div className="moved">
-              Odds moved while you confirmed. Your payout is now {formatUsd(phase.now)} (was {formatUsd(phase.was)}). Nothing was charged. Still bet?
+              The price moved while you confirmed. Your payout is now {formatUsd(phase.now)} (was {formatUsd(phase.was)}). Nothing was charged. Still want it?
             </div>
           )}
           {risky && !problem && (
@@ -258,7 +258,7 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
           )}
           <button className="btn primary block" style={{ marginTop: 16 }} type="button" disabled={!!problem || payout === undefined || phase.kind === "signing" || phase.kind === "sending"} onClick={confirm}>
             <Icon name="auth" />
-            {phase.kind === "sending" || (phase.kind === "signing" && me.data?.user.signerKind === "demo") ? "Placing your bet…" : phase.kind === "signing" ? "Confirm on your device…" : phase.kind === "moved" ? "Bet at the new price" : "Confirm bet"}
+            {phase.kind === "sending" || (phase.kind === "signing" && me.data?.user.signerKind === "demo") ? "Confirming…" : phase.kind === "signing" ? "Confirm on your device…" : phase.kind === "moved" ? "Confirm at the new price" : "Confirm"}
           </button>
         </>
       )}

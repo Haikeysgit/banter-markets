@@ -161,7 +161,7 @@ export function Home() {
         {openBets.length > 0 && (
           <>
             <div className="h2">
-              Your open bets <Link to="/ledger">Ledger</Link>
+              Your positions <Link to="/ledger">Ledger</Link>
             </div>
             <div className="stack">
               {openBets.slice(0, 3).map((m) => (

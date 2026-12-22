@@ -151,7 +151,7 @@ describe("judge demo kit", () => {
     const story = said.slice(said.indexOf(m.question) + 1);
     expect(story).toHaveLength(3);
     expect(story[0]).toMatch(/already played on .*closes in \d+ seconds/);
-    expect(story[1]).toMatch(/Betting is closed/);
+    expect(story[1]).toMatch(/That market is closed/);
     expect(story[2]).toMatch(/It finished .+ \d+-\d+ .+\. Settled (YES|NO)\. Paid out: @\w+_demo \$\d/);
     expect(said.join(" ")).not.toMatch(/kickoff on|10 minutes/);
   });
@@ -194,7 +194,7 @@ describe("judge demo kit", () => {
     await t.db.update(markets).set({ status: "void", evidence: { outcome: "void" }, paidOutAt: t.clock.now }).where(eq(markets.id, marketId));
     await settleDueReplays(t.deps);
     const said = (await t.db.select().from(messages).where(eq(messages.circleId, circleId)).orderBy(messages.seq)).at(-1)!.body;
-    expect(said).toMatch(/was voided. Everyone who bet gets their money back/);
+    expect(said).toMatch(/was voided. Everyone gets their money back/);
   });
 
   it("replay_settles_from_the_recorded_match_and_pays_out", async () => {

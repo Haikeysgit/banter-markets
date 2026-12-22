@@ -54,15 +54,15 @@ export function checkBetEntries(entriesB64: string[], intent: BetIntent): xdr.So
   for (const e of mine) {
     const root = contractCall(e.rootInvocation);
     const [buyer, , side, amount] = root.args as [string, unknown, string[], bigint];
-    if (root.contract !== intent.markets || root.fn !== "buy") throw bad("the request wasn't a bet on Banter Markets");
-    if (buyer !== intent.account) throw bad("the bet was for another account");
+    if (root.contract !== intent.markets || root.fn !== "buy") throw bad("the request wasn't for a Banter market");
+    if (buyer !== intent.account) throw bad("the request was for another account");
     if (side?.[0]?.toLowerCase() !== intent.side) throw bad("the side didn't match");
     if (BigInt(amount) !== intent.amount) throw bad("the amount didn't match");
     for (const sub of e.rootInvocation.subInvocations) {
       const t = contractCall(sub);
       const [from, to, paid] = t.args as [string, string, bigint];
       if (t.contract !== intent.token || t.fn !== "transfer" || from !== intent.account || to !== intent.markets || BigInt(paid) !== intent.amount) {
-        throw bad("the payment didn't match the bet");
+        throw bad("the payment didn't match what you picked");
       }
       if (sub.subInvocations.length) throw bad("the payment carried extra calls");
     }

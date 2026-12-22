@@ -39,8 +39,8 @@ describe("following a signed bet", () => {
   });
 
   it("a_clear_no_is_passed_on_at_once", async () => {
-    const calls = server(json({ error: "Betting closed at kickoff." }, 409));
-    await expect(follow()).rejects.toThrow("Betting closed at kickoff.");
+    const calls = server(json({ error: "This market closed at kickoff." }, 409));
+    await expect(follow()).rejects.toThrow("This market closed at kickoff.");
     expect(calls).toHaveLength(1);
   });
 

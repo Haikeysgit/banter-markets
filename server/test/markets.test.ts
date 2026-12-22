@@ -178,7 +178,7 @@ describe("markets", () => {
     h.state.balance = 40n * USD;
     const res = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(50n * USD) });
     expect(res.statusCode).toBe(400);
-    expect(res.json().error).toBe("You have $40.00. Bet that or less.");
+    expect(res.json().error).toBe("You have $40.00. Pick that or less.");
   });
 
   it("bet_over_half_the_balance_comes_back_with_a_gentle_warning", async () => {
@@ -347,7 +347,7 @@ describe("markets", () => {
     await h.app.inject({ method: "PATCH", url: "/api/me/limits", headers: { cookie: h.tunde.cookie }, payload: { perBet: String(20n * USD) } });
     const res = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(25n * USD) });
     expect(res.statusCode).toBe(400);
-    expect(res.json().error).toBe("Your limit is $20.00 per bet.");
+    expect(res.json().error).toBe("Your limit is $20.00 per position.");
   });
 
   it("prepare_counts_todays_bets_against_the_daily_limit", async () => {
@@ -414,7 +414,7 @@ describe("markets", () => {
     h.clock.now = new Date("2026-12-22T17:30:00Z");
     const res = await post(h, "/api/bets/prepare", h.tunde.cookie, { marketId: h.draft.id, side: "yes", amount: String(10n * USD) });
     expect(res.statusCode).toBe(409);
-    expect(res.json().error).toBe("Betting closed at kickoff.");
+    expect(res.json().error).toBe("This market closed at kickoff.");
   });
 
   it("draft_markets_cannot_take_bets", async () => {

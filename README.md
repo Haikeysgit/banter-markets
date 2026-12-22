@@ -10,13 +10,36 @@ Someone says "Haaland is scoring on Saturday". BanterAI turns the claim into a m
 
 ![The home screen, a circle's chat with a live market, the order sheet and the confirmed position](docs/images/screens.png)
 
-## Try it in two minutes
+## For judges: see all of it in about two minutes
 
-1. Open [banter.obaseki.dev](https://banter.obaseki.dev) and tap **Try the demo**. You get a demo wallet, $1,000 of test dollars and a circle of sample friends. There is nothing to install and no form to fill in.
-2. Type `@BanterAI Saka scores 2+` in the chat, then tap **Create market**.
-3. Take YES or NO. The payout you see is locked when it confirms, and the receipt links to the transaction on Stellar Expert.
-4. Want to see a full settlement now? Tap **See a bet settle in 1 min** to replay a finished match. You have 45 seconds to pick a side. Tap **Peek at the real score** on the card if you want to be sure of a win.
-5. The result comes to you: what you made, the final score, and your new balance, with the payout transaction on Stellar.
+Open **[banter.obaseki.dev](https://banter.obaseki.dev)** and tap **Try the demo**. There is nothing to install, no form and no wallet to connect.
+
+### Watch one market from start to payout
+
+This is the fastest way to see everything work. It replays a real finished match, so you don't have to wait for a game.
+
+| Step | What you do | What happens | How long |
+| --- | --- | --- | --- |
+| 1 | Tap **Try the demo** | You land in a group chat with five sample friends, live markets and $1,000 of test dollars | A few seconds |
+| 2 | Tap **See a market settle in 1 min**, just above the message box | A market on a finished match opens on Stellar | About 6 seconds |
+| 3 | On the new card, tap **Yes** or **No**, then **Confirm** | Your payout is locked. A link shows the transaction | About 5 seconds |
+| 4 | Wait. Look around the app if you like | The market closes, both recorded sources are checked, and the contract settles it | Up to 50 seconds, counted down on the card |
+| 5 | Nothing, the result finds you | You see what you made or lost, the final score and your new balance | About 10 seconds after closing |
+| 6 | Tap **View on Stellar Expert** if you won | The payout transaction, on testnet | Lands about 5 seconds later |
+
+**Want to be sure of a win?** Before you pick, tap **Peek at the real score** on the card and take the right side. To see the other ending, tap **Replay another match** and take the wrong one.
+
+### Make your own market
+
+| Step | What you do | How long |
+| --- | --- | --- |
+| 1 | Send `@BanterAI Saka scores 2+` in the chat, or tap one of the suggestions | BanterAI answers in 3 to 10 seconds |
+| 2 | Tap **Create market** | Opens on Stellar in about 6 seconds |
+| 3 | Take a side and confirm | Accepted in 1 to 2 seconds, locked about 4 seconds later |
+
+These markets are about real upcoming matches, so they settle after full time: about 15 minutes after the match when two sources agree, or about two hours when only one can settle it.
+
+**Also worth a look:** Matchday (public markets of different kinds), the trophy in a chat (who calls it right), and Profile, then Ledger (every movement with its Stellar link).
 
 ## Why a prediction market
 

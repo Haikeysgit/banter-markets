@@ -24,25 +24,25 @@ export function closest(missing?: string): string {
 }
 
 export function whatDoIWin(question: string, stake: string, yes: string, no: string): string {
-  return `On "${question}": ${stake} on YES pays ${yes}. ${stake} on NO pays ${no}. Odds move as people bet, and your payout locks when you bet.`;
+  return `On "${question}": ${stake} on YES pays ${yes}. ${stake} on NO pays ${no}. The price moves as people pick sides, and your payout locks the moment you pick yours.`;
 }
 
 export function pool(question: string, total: string, yesPct: number): string {
-  return `"${question}": ${total} bet so far. YES ${yesPct}%, NO ${100 - yesPct}%.`;
+  return `"${question}": ${total} in so far. YES ${yesPct}%, NO ${100 - yesPct}%.`;
 }
 
 /** Always the real time left, whenever it goes out. */
 export function nudge(question: string, msLeft: number, emptySide?: "YES" | "NO"): string {
   const mins = Math.round(msLeft / 60_000);
   const left = mins < 1 ? "less than a minute" : mins === 1 ? "1 minute" : `${mins} minutes`;
-  return `Betting on "${question}" closes in ${left}.${emptySide ? ` Nobody on ${emptySide} yet. Anyone see it differently?` : ""}`;
+  return `"${question}" closes in ${left}.${emptySide ? ` Nobody on ${emptySide} yet. Anyone see it differently?` : ""}`;
 }
 
 export function replayOpen(played: string, secondsLeft: number): string {
   return `This match was already played on ${played}. Pick a side: it closes in ${secondsLeft} seconds, then I check the real result and pay whoever called it. Want to see a win land? Peek at the real score on the card first.`;
 }
 
-export const REPLAY_CLOSED = "Betting is closed. Checking the real result and settling on Stellar now.";
+export const REPLAY_CLOSED = "That market is closed. Checking the real result and settling on Stellar now.";
 
 export function replayResult(score: string, outcome: "yes" | "no", winners: { handle: string; amount: string }[]): string {
   const paid = winners.length ? `Paid out: ${winners.map((w) => `@${w.handle} ${w.amount}`).join(", ")}.` : `Nobody backed ${outcome.toUpperCase()}, so there was no one to pay.`;
@@ -50,7 +50,7 @@ export function replayResult(score: string, outcome: "yes" | "no", winners: { ha
 }
 
 export function announce(question: string, outcome: "yes" | "no" | "void", winners: { handle: string; amount: string }[]): string {
-  if (outcome === "void") return `"${question}" was voided. Everyone who bet gets their money back.`;
+  if (outcome === "void") return `"${question}" was voided. Everyone gets their money back.`;
   const called = winners.length ? `Called it: ${winners.map((w) => `@${w.handle} (${w.amount})`).join(", ")}.` : "Nobody called this one. The ball don't lie.";
   return `"${question}" settled ${outcome.toUpperCase()}. ${called}`;
 }

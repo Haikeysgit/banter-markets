@@ -129,7 +129,7 @@ export function Rules({ text, label = "Rules", single }: { text: string; label?:
 const STATUS: Record<Card["status"], string | undefined> = {
   draft: undefined,
   open: undefined,
-  closed: "Betting closed",
+  closed: "Market closed",
   resolved_yes: "Settled YES",
   resolved_no: "Settled NO",
   void: "Void, refunded",
@@ -217,7 +217,7 @@ export function MarketArt({ art }: { art: Card["art"] }) {
 export function MarketCard({ m, onBet, pays }: { m: Card; onBet?: (side: "yes" | "no") => void; pays?: { yes?: bigint; no?: bigint } }) {
   useTicking(m.closeAt);
   const open = m.status === "open" && Date.parse(m.closeAt) > Date.now();
-  const status = STATUS[m.status] ? `${STATUS[m.status]}${m.result?.score ? ` · ${m.result.score}` : ""}` : !open ? (m.replay ? "Closed. Checking the real result…" : "Betting closed") : undefined;
+  const status = STATUS[m.status] ? `${STATUS[m.status]}${m.result?.score ? ` · ${m.result.score}` : ""}` : !open ? (m.replay ? "Closed. Checking the real result…" : "Market closed") : undefined;
   return (
     <div className="card mk" data-market={m.id}>
       <div className="mk-hd">

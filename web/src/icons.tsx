@@ -20,7 +20,7 @@ const SPRITE = `<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12
 <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.8-3.3 3.1-5 6-5s5.2 1.7 6 5M16 11.5a3 3 0 000-6M21 19.5c-.5-2.4-1.9-4-3.8-4.6"/></symbol>
 <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a1 1 0 00-1-1H6a1 1 0 00-1 1v9a1 1 0 001 1h2"/></symbol>
 <symbol id="i-face" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><path d="M9 9.5v1M15 9.5v1M12 9.5V13h-1M9.5 15.5c1.4 1.2 3.6 1.2 5 0"/></symbol>
-<symbol id="i-out" viewBox="0 0 24 24"><path d="M14 5h3a2 2 0 012 2v10a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10"/></symbol>
+<symbol id="i-out" viewBox="0 0 24 24"><path d="M10 5H7a2 2 0 00-2 2v10a2 2 0 002 2h3M15 8l4 4-4 4M19 12H9"/></symbol>
 <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
 <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>

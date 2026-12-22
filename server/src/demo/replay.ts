@@ -50,7 +50,7 @@ async function recordedMatches(dir: string): Promise<Pair[]> {
 
 const replays = (circleId: string) => and(eq(markets.circleId, circleId), isReplay);
 const starting = new Set<string>();
-const BUSY = "A replay is already running. Bet on it before it closes.";
+const BUSY = "A replay is already running. Pick a side before it closes.";
 
 export async function startReplay(d: DemoDeps, user: { id: string }): Promise<{ marketId: string }> {
   const { circleId } = await joinDemo(d, user);
@@ -95,7 +95,7 @@ async function openReplay(d: DemoDeps, user: { id: string }, circleId: string): 
     question: `Historical replay: Will ${f.home.name} beat ${f.away.name}?`,
     kind: spec.kind,
     subject,
-    ruleText: `A replay of the real match played ${played}, settled from the recorded ESPN and Fantasy Premier League results. YES if ${f.home.name} won in 90 minutes plus stoppage; a draw is NO. Betting closes about 45 seconds after the market opens, then it settles and pays out on Stellar testnet.`,
+    ruleText: `A replay of the real match played ${played}, settled from the recorded ESPN and Fantasy Premier League results. YES if ${f.home.name} won in 90 minutes plus stoppage; a draw is NO. The market closes about 45 seconds after it opens, then it settles and pays out on Stellar testnet.`,
     sourceMode: "dual",
     closeAt: new Date(now.getTime() + REPLAY_WINDOW_MS + OPENING_MS),
     liquidity: CIRCLE_LIQUIDITY,

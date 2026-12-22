@@ -3,7 +3,7 @@
 // Everything is created once and reused; the friends' wallets are real testnet smart accounts whose
 // keys are derived from the server's own secret, so nothing new has to be stored.
 import { Keypair } from "@stellar/stellar-sdk";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, like } from "drizzle-orm";
 import { createHash } from "node:crypto";
 
 import type { ParsedClaim } from "../agent/claim.js";
@@ -36,6 +36,7 @@ export const DEMO_CIRCLE = "Yaba Ballers";
 export const DEMO_FRIENDS = [{ handle: "tunde_demo" }, { handle: "ada_demo" }, { handle: "kemi_demo" }, { handle: "seyi_demo" }, { handle: "fola_demo" }];
 const FRIEND_FLOAT = 5_000n * 10_000_000n;
 
+const WELCOME = "Tag me with a claim and I'll turn it into a market. It's all free test dollars on Stellar testnet.";
 const CHAT: [number, string][] = [
   [0, "Saka is scoring this weekend, I'm telling you."],
   [1, "Saka? Chelsea go lock am down."],
@@ -101,8 +102,10 @@ async function ensureDemoCircle(d: DemoDeps): Promise<string> {
     for (const [i, [who, body]] of CHAT.entries()) {
       await d.db.insert(messages).values({ circleId: c.id, authorId: friends[who].id, kind: "text", body, createdAt: new Date(t0 + i * 90_000) });
     }
-    await postAgentMessage(d.db, d.hub, c.id, "Tag me with a claim and I'll turn it into a market. Bets are in free test dollars on Stellar testnet.", d.now());
+    await postAgentMessage(d.db, d.hub, c.id, WELCOME, d.now());
   }
+  // A demo circle seeded before the wording changed says it the new way too.
+  await d.db.update(messages).set({ body: WELCOME }).where(and(eq(messages.circleId, c.id), eq(messages.kind, "agent"), like(messages.body, "Tag me with a claim%Bets are in%")));
   return c.id;
 }
 

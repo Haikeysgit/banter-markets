@@ -69,7 +69,7 @@ export function Profile() {
               )}
             </>
           ) : (
-            <p className="pf-none">{r ? "Your record starts when your first bet settles." : " "}</p>
+            <p className="pf-none">{r ? "Your record starts when your first market settles." : " "}</p>
           )}
         </div>
 
@@ -80,7 +80,7 @@ export function Profile() {
             <span className="grow">
               <b>Limits</b>
               <p>
-                {formatUsd(BigInt(u.perBetLimit))} per bet · {formatUsd(BigInt(u.dailyLimit))} per day. {me.data && `${formatUsd(BigInt(me.data.leftToday))} left today.`}
+                {formatUsd(BigInt(u.perBetLimit))} per position · {formatUsd(BigInt(u.dailyLimit))} per day. {me.data && `${formatUsd(BigInt(me.data.leftToday))} left today.`}
               </p>
             </span>
           </div>
@@ -88,14 +88,14 @@ export function Profile() {
             <Icon name="auth" />
             <span className="grow">
               <b>{u.signerKind === "passkey" ? "Passkey" : "Demo wallet"}</b>
-              <p>{u.signerKind === "passkey" ? "Your device's passkey signs every bet." : "A key kept in this browser signs every bet. It doesn't move to other devices."}</p>
+              <p>{u.signerKind === "passkey" ? "Your device's passkey signs every position." : "A key kept in this browser signs every position. It doesn't move to other devices."}</p>
             </span>
           </div>
           <Link className="set li" to="/ledger" style={{ padding: 14 }}>
             <Icon name="list" />
             <span className="grow">
               <b>Ledger</b>
-              <p>Bets, payouts and refunds with Stellar links</p>
+              <p>Positions, payouts and refunds with Stellar links</p>
             </span>
             <Icon name="chev" />
           </Link>
@@ -115,7 +115,7 @@ export function Profile() {
           Log out of this device?
         </div>
         <p className="muted" style={{ fontSize: 13.5, marginTop: 4 }}>
-          Your account, balance and open bets stay safe on Stellar. Bets you placed still pay out. Sign back in any time {back}.
+          Your account, balance and open positions stay safe on Stellar, and still pay out. Sign back in any time {back}.
         </p>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 18 }}>
           <button className="btn ghost" type="button" onClick={() => setBye(false)}>

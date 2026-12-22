@@ -107,7 +107,7 @@ export async function draftSeason(
     if (status === "out") return { refuse: `${me.name} are already out of the Champions League.` };
     if (decideCup(status ?? "alive") !== "unknown") return { refuse: `That's already settled: ${me.name} won it.` };
     question = `Will ${me.name} win the Champions League ${year.label}?`;
-    rule = `YES if ${me.name} win the ${year.label} Champions League final; extra time and penalties count. NO as soon as they're knocked out. Betting closes at the final's kickoff. ${SOURCE_NOTE.replace("official table", "results")}`;
+    rule = `YES if ${me.name} win the ${year.label} Champions League final; extra time and penalties count. NO as soon as they're knocked out. The market closes at the final's kickoff. ${SOURCE_NOTE.replace("official table", "results")}`;
     p = cupChance(me.teamKey, await season.cupTeams(), await season.cupRoundsLeft(me.teamKey));
   } else {
     let other: TableRow | undefined;
@@ -125,7 +125,7 @@ export async function draftSeason(
     const decided = decideLeague(spec, table, remaining, opts);
     if (decided !== "unknown") return { refuse: `That's already settled in the table: it's a ${decided.toUpperCase()}.` };
     const finalTable = `the final ${year.label} ${name} table`;
-    const tail = `The league's own tiebreakers apply. Settles as soon as the table makes it certain. Betting closes when the final round starts. ${SOURCE_NOTE}`;
+    const tail = `The league's own tiebreakers apply. Settles as soon as the table makes it certain. The market closes when the final round starts. ${SOURCE_NOTE}`;
     switch (outcome) {
       case "champion":
         question = `Will ${me.name} win ${the} ${year.label}?`;

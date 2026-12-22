@@ -39,7 +39,7 @@ export function Landing() {
             <h2>Settle the argument.</h2>
             <p className="lead">Your group chat's hottest take, turned into a live market.</p>
             <p className="body">
-              Someone says Saka will score. BanterAI makes it a market. Friends back YES or NO with their own amount, the payout locks when they bet, and the match
+              Someone says Saka will score. BanterAI makes it a market. Friends back YES or NO with their own amount, the payout locks when they do, and the match
               result pays the winners automatically.
             </p>
             <div className="cta">
@@ -112,7 +112,7 @@ export function Landing() {
         </div>
         <p className="fine">
           <Icon name="info" size={16} style={{ marginTop: 1 }} />
-          Testnet only. Bets use free test dollars, never real money. A real launch would need licensing and an audited wallet.
+          Testnet only. Everything uses free test dollars, never real money. A real launch would need licensing and an audited wallet.
         </p>
         <p className="credit">
           Photo by <a href="https://unsplash.com/photos/F1j5txbVebE">Ibrahim Guetar</a> on Unsplash.

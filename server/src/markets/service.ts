@@ -302,12 +302,12 @@ export async function spentToday(db: Db, userId: string, now: Date): Promise<big
 }
 
 function checkOpen(m: Market, now: Date) {
-  if (m.status !== "open") throw new HttpError(409, "This market isn't open for bets.");
-  if (now.getTime() >= m.closeAt.getTime()) throw new HttpError(409, "Betting closed at kickoff.");
+  if (m.status !== "open") throw new HttpError(409, "This market isn't open.");
+  if (now.getTime() >= m.closeAt.getTime()) throw new HttpError(409, "This market closed at kickoff.");
 }
 
 async function checkLimits(db: Db, user: User, amount: bigint, now: Date) {
-  if (amount > user.perBetLimit) throw new HttpError(400, `Your limit is ${usd(user.perBetLimit)} per bet.`);
+  if (amount > user.perBetLimit) throw new HttpError(400, `Your limit is ${usd(user.perBetLimit)} per position.`);
   await checkDailyLimit(db, user, amount, now);
 }
 
@@ -328,7 +328,7 @@ export async function prepareBet(db: Db, chain: MarketsChain, user: User, body: 
   const amount = parseAmount(body.amount);
   await checkLimits(db, user, amount, now);
   const [balance, quotedShares] = await Promise.all([chain.balanceOf(user.accountAddress), chain.quote(m.onchainId, side, amount)]);
-  if (amount > balance) throw new HttpError(400, `You have ${usd(balance)}. Bet that or less.`);
+  if (amount > balance) throw new HttpError(400, `You have ${usd(balance)}. Pick that or less.`);
   const minShares = (quotedShares * 95n) / 100n; // spec D8: up to 5% drift passes silently
   const prepared = await chain.prepareBuy({ buyer: user.accountAddress, onchainId: m.onchainId, side, amount, minShares }).catch(async (e) => {
     throw await explainBet(db, chain, { marketId: m.id, side, amount }, e);
@@ -372,13 +372,13 @@ async function explainBet(db: Db, chain: MarketsChain, bet: { marketId: string; 
   if (e instanceof HttpError) return e;
   if (e instanceof ContractCallError && e.code === ContractError.Slippage) {
     const newQuote = await chain.quote((await loadMarket(db, bet.marketId)).onchainId, bet.side, bet.amount);
-    return new HttpError(409, `Odds moved. Now ${usd(newQuote)}. Still bet?`, { code: "odds_moved", newQuote: newQuote.toString() });
+    return new HttpError(409, `The price moved. Now ${usd(newQuote)}. Still want it?`, { code: "odds_moved", newQuote: newQuote.toString() });
   }
-  if (e instanceof ContractCallError && e.code === ContractError.Closed) return new HttpError(409, "Betting closed at kickoff.");
+  if (e instanceof ContractCallError && e.code === ContractError.Closed) return new HttpError(409, "This market closed at kickoff.");
   if (e instanceof SponsorRefused) return refused(e);
   // Users get a calm message; operators need the cause.
   console.error("bet submit failed", e);
-  return new HttpError(502, "The network didn't take the bet. Nothing was charged; try again.");
+  return new HttpError(502, "The network didn't take it. Nothing was charged; try again.");
 }
 
 /** Our own refusal to pay for a call, in the user's words. */

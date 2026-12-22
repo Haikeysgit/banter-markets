@@ -68,7 +68,7 @@ export function signerFor(user: Me["user"] & { signerPublicKey?: string | null; 
     return passkeySigner({ credentialId: user.credentialId, publicKey: user.signerPublicKey });
   }
   const s = stored();
-  if (s?.kind !== "demo") throw new Error("This demo wallet's key is on another browser. Sign in there to bet.");
+  if (s?.kind !== "demo") throw new Error("This demo wallet's key is on another browser. Sign in there to take a side.");
   return demoSigner(Keypair.fromSecret(s.secret));
 }
 
