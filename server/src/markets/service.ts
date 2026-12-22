@@ -5,7 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { HttpError } from "../accounts/service.js";
 import { ContractCallError, ContractError } from "../chain/errors.js";
-import { EXPLORER } from "../chain/network.js";
+import { EXPLORER } from "../chain/explorer.js";
 import { isMember } from "../circles/service.js";
 import type { Db } from "../db/client.js";
 import { agentState, betSubmissions, bets, faucetGrants, markets, payouts, users, withdrawals } from "../db/schema.js";

@@ -1,0 +1,26 @@
+# Every night, the real thing on Stellar testnet: fresh throwaway keys, a fresh deployment from the
+# committed contract, then bets, a resolution, payouts, a refund and a refused oversized bet, and the
+# whole server flow from sign-up to ledger. Needs no secret, and never touches the hosted app's keys.
+name: Testnet
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Deploy a throwaway copy
+        run: pnpm contract:deploy
+      - name: Bets, payouts and refunds on-chain
+        run: pnpm contract:e2e
+      - name: The server's whole flow
+        run: pnpm api:e2e

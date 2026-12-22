@@ -11,6 +11,36 @@ afterEach(async () => {
   t = undefined;
 });
 
+describe("visitor addresses", () => {
+  const seen = async (hops: string | undefined, forwarded: string) => {
+    const { buildApp } = await import("../src/app.js");
+    const { loadConfig } = await import("../src/config.js");
+    const { createDb } = await import("../src/db/client.js");
+    const made = await createDb({ memory: true });
+    const ips: (string | undefined)[] = [];
+    const app = buildApp({
+      db: made.db,
+      config: loadConfig({ NODE_ENV: "test", TRUST_PROXY_HOPS: hops }),
+      chain: { planWallet: (_s, c) => (ips.push(c?.ip), ADDR_A), createWallet: async () => ADDR_A, mintTestUsd: async () => "tx" },
+    });
+    await app.inject({ method: "POST", url: "/api/accounts/register", headers: { "x-forwarded-for": forwarded }, payload: { handle: "ada", signer: { kind: "demo", publicKey: "ab".repeat(32) } } });
+    await app.close();
+    await made.close();
+    return ips[0];
+  };
+
+  it("behind_the_host_each_visitor_has_their_own_limit", async () => {
+    // Without this, everyone behind the host's proxy shares one hourly limit.
+    expect(await seen("1", "41.58.1.2")).toBe("41.58.1.2");
+    // A made-up address in front of the real one is ignored: only the proxy's own entry counts.
+    expect(await seen("1", "1.1.1.1, 41.58.1.2")).toBe("41.58.1.2");
+  });
+
+  it("with_no_proxy_the_header_is_ignored", async () => {
+    expect(await seen(undefined, "41.58.1.2")).toBe("127.0.0.1");
+  });
+});
+
 describe("accounts", () => {
   it("register_rejects_duplicate_handle", async () => {
     t = await testApp();

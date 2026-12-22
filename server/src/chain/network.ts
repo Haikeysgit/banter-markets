@@ -16,7 +16,7 @@ import { Lane, type SendOpts } from "./lanes.js";
 export const RPC_URL = process.env.STELLAR_RPC_URL ?? "https://soroban-testnet.stellar.org";
 export const PASSPHRASE = Networks.TESTNET;
 export const FRIENDBOT = "https://friendbot.stellar.org";
-export const EXPLORER = "https://stellar.expert/explorer/testnet/tx/";
+export { EXPLORER } from "./explorer.js";
 
 export const server = new rpc.Server(RPC_URL);
 

@@ -40,7 +40,7 @@ export type AppDeps = {
 };
 
 export function buildApp(deps: AppDeps) {
-  const app = Fastify({ logger: deps.config.env === "development" });
+  const app = Fastify({ logger: deps.config.env === "development", trustProxy: (_address, hop) => hop < deps.config.proxyHops });
   const now = deps.now ?? (() => new Date());
   app.register(cookie);
 

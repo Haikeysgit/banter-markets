@@ -15,6 +15,11 @@ const Env = z.object({
   DEPLOYMENTS_FILE: z.string().default(fromRoot("deployments/testnet.json")),
   /** The built web app to serve from this origin in production (web/dist); off when missing. */
   WEB_DIST: z.string().default(fromRoot("web/dist")),
+  /**
+   * How many proxies sit in front of the server (a host's load balancer is one). Rate limits are per
+   * visitor address: with this wrong, everyone shares one, or a visitor can pretend to be others.
+   */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).optional(),
   /** Where the web app is served; passkeys are bound to this site. */
   WEB_ORIGIN: z.string().url().default("http://localhost:5173"),
 });
@@ -27,6 +32,7 @@ export type Config = {
   /** Operator keys as JSON (production). Locally they come from .data/keys.json. */
   keysJson?: string;
   deploymentsFile: string;
+  proxyHops: number;
   webOrigin: string;
   webDist?: string;
   /** WebAuthn relying party id: the web app's host name. */
@@ -47,6 +53,7 @@ export function loadConfig(raw: Record<string, string | undefined> = process.env
     dataDir: e.BANTER_DATA_DIR,
     keysJson: e.BANTER_KEYS,
     deploymentsFile: e.DEPLOYMENTS_FILE,
+    proxyHops: e.TRUST_PROXY_HOPS ?? (e.NODE_ENV === "production" ? 1 : 0),
     webOrigin: e.WEB_ORIGIN,
     webDist: e.NODE_ENV === "test" ? undefined : e.WEB_DIST,
     rpId: new URL(e.WEB_ORIGIN).hostname,

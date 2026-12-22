@@ -69,7 +69,7 @@ export async function deployAll(keys: Record<Role, Keypair>, wasm: Buffer, say: 
     markets,
     usdc,
     asset: `TUSD:${keys.issuer.publicKey()}`,
-    wasmHash: hash(wasm).toString("hex"),
+    wasmHash: Buffer.from(hash(wasm)).toString("hex"),
     maxBet: MAX_BET.toString(),
     admin: keys.admin.publicKey(),
     house: keys.house.publicKey(),
