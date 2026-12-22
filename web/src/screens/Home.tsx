@@ -8,6 +8,7 @@ import type { MarketCard as Card } from "../lib/api";
 import { useBalance, useCircles, useMatchday, useMe, useMyBets } from "../lib/data";
 import { BetSheet } from "./BetSheet";
 import { formatUsd } from "../lib/money";
+import { homePicks } from "../lib/picks";
 import { MoneySheet, type MoneyPane } from "./Money";
 
 /** The dark balance card. The eye hides every balance figure on this device (like OPay). */
@@ -171,10 +172,10 @@ export function Home() {
         {(matchday.data?.length ?? 0) > 0 && (
           <>
             <div className="h2">
-              Today on Matchday <Link to="/matchday">All markets</Link>
+              On Matchday <Link to="/matchday">All markets</Link>
             </div>
             <div className="stack">
-              {matchday.data!.filter((m) => m.status === "open").slice(0, 2).map((m) => (
+              {homePicks(matchday.data!).map((m) => (
                 <MarketCard key={m.id} m={m} onBet={(side) => setBet({ market: m, side })} />
               ))}
             </div>

@@ -9,7 +9,7 @@ import { draftMarket, type DraftDeps } from "../agent/draft.js";
 import type { Db } from "../db/client.js";
 import { markets } from "../db/schema.js";
 import { canonicalJson } from "../resolver/evidence.js";
-import type { MarketSubject, MatchSubject } from "../resolver/rules.js";
+import type { MarketSubject, MatchSubject, SeasonSubject } from "../resolver/rules.js";
 import type { Hub } from "../stream/hub.js";
 import type { Fixture } from "../football/types.js";
 import { insertDraft, view, type MarketDraft, type MarketsChain } from "./service.js";
@@ -81,12 +81,13 @@ async function openPublic(d: MatchdayDeps, draft: MarketDraft): Promise<boolean>
 
 /**
  * Keep one live public market of each kind (owner, 2026-12-22), so there is always a varied board
- * to bet on: a result, a scorer, over 2.5 goals, both teams to score, and the title race. Each
- * takes a different match from the coming week where it can. Returns how many were opened.
+ * to bet on: a result, a scorer, over 2.5 goals, both teams to score, the title race, and whether
+ * Manchester United go down (owner, 2026-12-22). Each match market
+ * takes a different one from the coming week where it can. Returns how many were opened.
  */
 export async function runFeatured(d: MatchdayDeps): Promise<number> {
   const now = d.now();
-  const open = await d.db.select({ kind: markets.kind }).from(markets).where(and(isNull(markets.circleId), eq(markets.status, "open"), gt(markets.closeAt, now)));
+  const open = await d.db.select({ kind: markets.kind, subject: markets.subject }).from(markets).where(and(isNull(markets.circleId), eq(markets.status, "open"), gt(markets.closeAt, now)));
   const have = new Set(open.map((m) => m.kind));
   const fixtures = (await d.draft.espn.getFixtures(now, new Date(now.getTime() + 7 * 86_400_000)))
     .filter((f) => MATCHDAY_LEAGUES.includes(f.league) && f.status === "scheduled" && f.kickoffUtc.getTime() > now.getTime() + 3_600_000)
@@ -118,10 +119,18 @@ export async function runFeatured(d: MatchdayDeps): Promise<number> {
       break;
     }
   }
-  if (!have.has("season") && d.draft.season) {
-    const leader = (await d.draft.season.table("eng.1").catch(() => []))[0];
-    const out = leader && (await draft({ kind: "season", team: leader.name, outcome: "champion", competition: "Premier League" }));
-    if (out && "draft" in out && (await openPublic(d, out.draft))) created++;
+  const seasonLong = new Set(open.filter((m) => m.kind === "season").map((m) => (m.subject as SeasonSubject).spec.outcome));
+  const leader = d.draft.season && (await d.draft.season.table("eng.1").catch(() => []))[0];
+  if (leader) {
+    const race: ParsedClaim[] = [
+      { kind: "season", team: leader.name, outcome: "champion", competition: "Premier League" },
+      { kind: "season", team: "Manchester United", outcome: "relegated", competition: "Premier League" },
+    ];
+    for (const claim of race) {
+      if (seasonLong.has(claim.outcome!)) continue;
+      const out = await draft(claim); // refused once the table has already decided it
+      if ("draft" in out && (await openPublic(d, out.draft))) created++;
+    }
   }
   return created;
 }

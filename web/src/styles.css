@@ -482,8 +482,9 @@ button.link{color:var(--ink);font-weight:700;text-decoration:underline;text-unde
 .auth-float .ok{width:30px;height:30px;flex:none;border-radius:50%;background:var(--yes-soft);color:var(--yes);display:grid;place-items:center}
 .auth .field input{font-family:inherit;font-size:16px}
 /* Photo credit: present, quiet, off the picture. */
-.credit{margin-top:14px;font-size:11.5px;color:var(--soft)}
-.credit a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.credit{margin-top:14px;font-size:10px;color:#C6C9C2}
+.credit a{color:inherit;text-decoration:none}
+.credit a:hover{color:var(--mute);text-decoration:underline}
 .rules-link{display:inline-flex;align-items:center;gap:3px;margin-top:8px;font-size:12px;font-weight:700;color:var(--mute)}
 .rules-link:hover{color:var(--ink)}
 .rules-link + .rule{margin-top:6px}

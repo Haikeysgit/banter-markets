@@ -73,19 +73,21 @@ async function setup() {
 describe("featured public markets", () => {
   it("one_live_market_of_each_kind_with_its_own_odds", async () => {
     const t = await setup();
-    const table = [["arsenal", "Arsenal", 40], ["liverpool", "Liverpool", 35], ["chelsea", "Chelsea", 30], ["everton", "Everton", 20]] as const;
+    const table = [["arsenal", "Arsenal", 40], ["liverpool", "Liverpool", 35], ["chelsea", "Chelsea", 30], ["everton", "Everton", 20], ["manchester-united", "Manchester United", 18]] as const;
     const season = {
       table: async () => table.map(([teamKey, name, points], i) => ({ teamKey, name, points, played: 5, gf: 10, ga: 8, rank: i + 1 })),
-      remaining: async () => [{ home: "liverpool", away: "arsenal" }, { home: "everton", away: "liverpool" }, { home: "chelsea", away: "liverpool" }],
+      remaining: async () => [{ home: "liverpool", away: "arsenal" }, { home: "everton", away: "liverpool" }, { home: "chelsea", away: "liverpool" }, ...Array.from({ length: 6 }, () => ({ home: "manchester-united", away: "everton" }))],
       closeAt: async () => new Date(Date.now() + 90 * 86_400_000),
       year: async () => ({ year: 2026, label: "2026-27" }),
       cupStatus: async () => undefined, cupTeams: async () => [], cupRoundsLeft: async () => 4,
     };
     const odds: Record<string, number> = { team_win: 4600, player_stat: 2800, total_goals: 6000, both_teams_score: 6100 };
     const deps = { ...t.deps, draft: { ...t.deps.draft, season, price: async (s: { kind: string }) => odds[s.kind] } };
-    expect(await runFeatured(deps)).toBe(5);
+    expect(await runFeatured(deps)).toBe(6);
     const live = await t.db.select().from(markets).where(isNull(markets.circleId));
-    expect(live.map((m) => m.kind).sort()).toEqual(["both_teams_score", "player_stat", "season", "team_win", "total_goals"]);
+    expect(live.map((m) => m.kind).sort()).toEqual(["both_teams_score", "player_stat", "season", "season", "team_win", "total_goals"]);
+    // Season-long: the title race, and the one everybody argues about.
+    expect(live.filter((m) => m.kind === "season").map((m) => m.question).sort()).toEqual(["Will Arsenal win the Premier League 2026-27?", "Will Manchester United be relegated from the Premier League?"]);
     for (const m of live) if (m.kind !== "season") expect(m.p0Bps, m.kind).toBe(odds[m.kind]);
     expect(new Set(live.filter((m) => m.kind !== "season").map((m) => (m.subject as { fixture: { key: string } }).fixture.key)).size).toBeGreaterThan(1);
     expect(await runFeatured(deps)).toBe(0); // the board is full

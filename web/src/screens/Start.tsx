@@ -38,7 +38,7 @@ function AuthFrame({ children }: { children: React.ReactNode }) {
               </li>
               <li>
                 <Icon name="shield" />
-                Fees are on us, and nobody but you can move your money.
+                Network fees are on us.
               </li>
             </ul>
             <p className="credit">
