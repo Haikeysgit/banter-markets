@@ -108,6 +108,20 @@ describe("never claims to know what it doesn't", () => {
     expect(saved).toEqual([{ hash: expect.stringMatching(/^[0-9a-f]{64}$/), sentSoFar: 0 }]);
   });
 
+  it("a_hiccup_while_only_reading_is_tried_again", async () => {
+    const n = network();
+    let reads = 0;
+    const flaky = {
+      ...n.rpc,
+      getAccount: async (id: string) => {
+        if (++reads < 3) throw new Error("503 from the node");
+        return n.rpc.getAccount(id);
+      },
+    } as LaneRpc;
+    await new Lane(Keypair.random(), flaky, Networks.TESTNET, fast).send(op(), { simulate: false });
+    expect(n.log.sent).toHaveLength(1);
+  });
+
   it("nothing_is_sent_when_the_hash_cannot_be_saved", async () => {
     const n = network();
     const beforeSend = async () => {

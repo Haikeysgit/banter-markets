@@ -152,7 +152,8 @@ function openOnce(db: Db, chain: MarketsChain, id: string, now: Date) {
       .catch((e) => {
         // An earlier try did land, its answer lost. The indexer fills in the transaction.
         if (e instanceof ContractCallError && e.code === ContractError.MarketExists) return m.createdTx;
-        throw e;
+        console.error(`couldn't open market ${id}`, e);
+        throw new HttpError(502, "Couldn't open the market on Stellar. Try again in a moment.");
       });
     const [updated] = await db.update(markets).set({ status: "open", createdTx: hash }).where(and(eq(markets.id, id), eq(markets.status, "draft"))).returning();
     return { m: updated ?? (await loadMarket(db, id)), fresh: true };

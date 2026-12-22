@@ -74,11 +74,12 @@ export class Lane {
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     for (let attempt = 0; ; attempt++) {
       const pk = this.key.publicKey();
-      this.seq ??= (await this.rpc.getAccount(pk)).sequenceNumber();
+      this.seq ??= (await this.read(() => this.rpc.getAccount(pk))).sequenceNumber();
       const account = new Account(pk, this.seq);
       let tx: Transaction = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: this.passphrase }).addOperation(op).setTimeout(TX_LIFE_S).build();
       if (o.simulate !== false) {
-        const sim = await this.rpc.simulateTransaction(tx);
+        const draft = tx;
+        const sim = await this.read(() => this.rpc.simulateTransaction(draft));
         if (rpc.Api.isSimulationError(sim)) throw new ContractCallError(sim.error); // nothing was sent
         tx = rpc.assembleTransaction(TransactionBuilder.fromXDR(tx.toXDR(), this.passphrase) as Transaction, sim).build();
       }
@@ -98,6 +99,18 @@ export class Lane {
       this.seq = account.sequenceNumber();
       if (sent) o.onSent?.(sent.hash);
       return await this.land(sent?.hash ?? hash, Number(tx.timeBounds?.maxTime));
+    }
+  }
+
+  /** Reading changes nothing, so a hiccup at the node is worth another try or two. */
+  private async read<T>(ask: () => Promise<T>): Promise<T> {
+    for (let i = 0; ; i++) {
+      try {
+        return await ask();
+      } catch (e) {
+        if (i >= 2) throw e;
+        await new Promise((r) => setTimeout(r, (this.t.retryMs ?? 500) * (i + 1)));
+      }
     }
   }
 

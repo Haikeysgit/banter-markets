@@ -196,6 +196,25 @@ describe("withdrawals", () => {
 });
 
 describe("a market on its way to the chain", () => {
+  it("that_could_not_open_says_so_and_can_be_tried_again", async () => {
+    const create = h.chain.createMarket;
+    h.chain.createMarket = async () => {
+      throw new Error("503 from the node");
+    };
+    const res = await h.open();
+    expect(res.statusCode).toBe(502);
+    expect(res.json().error).toMatch(/Couldn't open the market on Stellar/);
+    h.chain.createMarket = create;
+    expect((await h.open()).json().status).toBe("open");
+  });
+
+  it("that_did_open_before_we_lost_track_is_simply_open", async () => {
+    h.chain.createMarket = async () => {
+      throw new ContractCallError("HostError: Error(Contract, #2)");
+    };
+    expect((await h.open()).json().status).toBe("open");
+  });
+
   it("cannot_be_rewritten", async () => {
     // What was sent is final: changing it now would show one question and settle another.
     let go!: () => void;
