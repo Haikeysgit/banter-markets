@@ -1,0 +1,29 @@
+# Do the free data sources answer a server in a data centre? Some refuse such addresses, and the
+# hosted app runs on one. One request each; run by hand (Actions, Cloud check, Run workflow).
+name: Cloud check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ask each source once
+        run: |
+          failed=0
+          ask() {
+            code=$(curl -s -m 20 --compressed -o /tmp/body -w '%{http_code}' -A 'Mozilla/5.0 (BanterMarkets)' "$2" || true)
+            size=$(stat -c %s /tmp/body 2>/dev/null || echo 0)
+            printf '%-22s %s  %s bytes\n' "$1" "$code" "$size" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$code" = 200 ] || failed=1
+          }
+          day=$(date -u +%Y%m%d)
+          ask "ESPN scores" "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=$day"
+          ask "ESPN tables" "https://site.api.espn.com/apis/v2/sports/soccer/eng.1/standings"
+          ask "ESPN badges" "https://a.espncdn.com/i/teamlogos/soccer/500/359.png"
+          ask "Fantasy PL" "https://fantasy.premierleague.com/api/bootstrap-static/"
+          ask "Player photos" "https://resources.premierleague.com/premierleague25/photos/players/110x140/223340.png"
+          ask "Stellar testnet" "https://horizon-testnet.stellar.org/"
+          exit $failed
