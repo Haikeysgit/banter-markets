@@ -115,6 +115,8 @@ describe("indexer", () => {
 
   it("indexer_marks_market_resolved_and_records_payouts", async () => {
     const w = await world();
+    const mine: StreamEvent[] = [];
+    w.hub.subscribe(["global"], undefined, (e) => mine.push(e), { userId: w.ada.id });
     await new Indexer({ db: w.db, hub: w.hub, rpc: fakeRpc().rpc, contractId: fixture.markets, startLedger: 1 }).pollOnce();
     const [m] = await w.db.select().from(markets).where(eq(markets.id, w.market.id));
     expect(m.status).toBe("resolved_yes");
@@ -125,6 +127,8 @@ describe("indexer", () => {
     expect(paid.reduce((s, p) => s + p.amount, 0n)).toBe(10_300_000_000n);
     expect(paid.find((p) => p.address === ADA)).toMatchObject({ userId: w.ada.id, amount: 199_009_900n });
     expect(w.seen.some((e) => e.type === "resolved" && (e.data as any).outcome === "yes")).toBe(true);
+    // Whoever was in it is told personally, on any screen: the result, then that they're settled up.
+    expect(mine.map((e) => e.type)).toEqual(["result", "paid"]);
   });
 
   it("indexer_ignores_markets_the_app_did_not_create", async () => {

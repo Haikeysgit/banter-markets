@@ -2,46 +2,63 @@
 
 # Banter Markets
 
-**Your group chat's hottest football take, turned into a live market.**
+**A prediction market that lives inside your group chat.**
 
-Someone in the chat says "Haaland is scoring on Saturday". BanterAI turns it into a market. Friends back YES or NO, the payout locks the moment they bet, and the match result pays the winners automatically on Stellar.
+Someone says "Haaland is scoring on Saturday". BanterAI turns the claim into a market with a live price. Friends take YES or NO, their payout is locked on Stellar the moment they do, and the match result settles it automatically.
 
-**Live app: [banter.obaseki.dev](https://banter.obaseki.dev)** (Stellar testnet, free test dollars, no real money)
+**Live app: [banter.obaseki.dev](https://banter.obaseki.dev)** (Stellar testnet, free test dollars, no real money) · [How to run it](#how-to-run) · [Proof on Stellar](#on-stellar-testnet)
 
-![The home screen, a circle's chat with a live market, the bet sheet and the confirmed bet](docs/images/screens.png)
+![The home screen, a circle's chat with a live market, the order sheet and the confirmed position](docs/images/screens.png)
 
 ## Try it in two minutes
 
 1. Open [banter.obaseki.dev](https://banter.obaseki.dev) and tap **Try the demo**. You get a demo wallet, $1,000 of test dollars and a circle of sample friends. There is nothing to install and no form to fill in.
 2. Type `@BanterAI Saka scores 2+` in the chat, then tap **Create market**.
-3. Back a side. The payout you see is locked when the bet confirms, and the receipt links to the transaction on Stellar Expert.
-4. Tap **See a bet settle in 1 min** to replay a finished match. Betting stays open for 45 seconds, then it settles from recorded results and pays out on testnet.
+3. Take YES or NO. The payout you see is locked when it confirms, and the receipt links to the transaction on Stellar Expert.
+4. Want to see a full settlement now? Tap **See a bet settle in 1 min** to replay a finished match. You have 45 seconds to pick a side. Tap **Peek at the real score** on the card if you want to be sure of a win.
+5. The result comes to you: what you made, the final score, and your new balance, with the payout transaction on Stellar.
 
-## Who it is for
+## Why a prediction market
 
-Friends who argue about football. Today those arguments end in "I bet you", and then nothing is recorded or the loser never pays. Betting apps don't help, because there you play alone against a company.
+A group chat is full of forecasts, and nobody keeps score. A prediction market does: it puts a price on a claim, and the price is what the group believes. If YES costs 60 cents, your friends think it's about 60% likely. When someone disagrees and takes NO, the price moves.
 
-Banter Markets lives inside the group. The market comes out of the argument, the odds move as friends pile in, and the circle's own table shows who actually calls it right. It starts with Nigeria, so amounts show a naira estimate at the street rate.
+| | A betting app | Banter Markets |
+| --- | --- | --- |
+| Who makes the market | The company | Anyone, by making a claim in the chat |
+| Who sets the price | The company, with its margin built in | A public formula, moved by what friends believe |
+| Fees | Hidden in the odds | None, and network fees are paid for you |
+| Who holds the money | The company | A Stellar contract that can only pay out or refund |
+| What you're left with | A receipt | A record of who in the group calls it right |
+
+It's for friends who already argue about football, starting with Nigeria, so amounts also show a naira estimate at the street rate.
+
+## Where it fits in Full Orbit
+
+- **From the ideas list, "a market Stellar doesn't have yet":** a prediction market, with an automated market maker in a Soroban contract. The oracle guards: two sources must agree where two exist, results wait for late corrections, evidence is hashed on-chain, and a market with no result is refunded after 72 hours.
+- **An AI agent with hard limits:** BanterAI reads chat, asks when a claim is unclear, and drafts the market. It holds no keys, and a check on every push fails if its code can reach one. People open markets and sign every position themselves.
+- **No seed phrase, no fees:** Passkey smart accounts from OpenZeppelin's Stellar contracts, with every network fee sponsored. New users never see XLM.
+- **Payments that settle themselves:** Winners are paid by the contract, up to 20 people in one transaction, with a Stellar link on every money movement.
 
 ## What works
 
 - **Circles:** private groups of up to 50, joined by link, with live chat.
 - **BanterAI:** reads claims in plain English and light Pidgin, asks when something is unclear, and says so when a market can't match the claim exactly.
 - **Markets:** match results, scorelines, goals, scorers, cards, starting line-ups, half time, corners and more, plus season-long markets such as the title race and relegation.
-- **Real opening odds:** from bookmaker lines, a goals model, player scoring rates and injury news, not a flat 50%.
+- **Real opening prices:** from published match lines, a goals model, player scoring rates and injury news, not a flat 50%.
 - **Passkey wallets:** sign up with your phone's own lock. No seed phrase, and Banter pays every network fee.
-- **Matchday:** public markets anyone can bet on.
-- **Share links:** a friend can bet on one market without seeing the chat.
+- **Matchday:** public markets open to everyone.
+- **Clear results:** every settled market tells you what you made or lost, and the ledger marks each one won, lost or open.
+- **Share links:** a friend can join one market without seeing the chat.
 
 ## How it works
 
 ```mermaid
 flowchart TB
-  phone["Phone browser<br/>React app, passkey signs each bet"]
+  phone["Phone browser<br/>React app, passkey signs each position"]
   subgraph server["One Node server"]
     api["API and live stream"]
     agent["BanterAI<br/>reads claims, holds no keys"]
-    pricing["Opening odds"]
+    pricing["Opening price"]
     sponsor["Fee sponsor"]
     resolver["Resolver"]
     indexer["Indexer"]
@@ -64,16 +81,16 @@ flowchart TB
   api <--> db
 ```
 
-**A bet, start to finish**
+**One position, start to finish**
 
-1. The server simulates the bet and returns exactly what needs signing.
+1. The server simulates the call and returns exactly what needs signing.
 2. The browser checks that it matches what is on screen, then the passkey signs it.
 3. The sponsor pays the fee and submits it. The contract moves the money and records the shares.
-4. The indexer reads the event back from the chain. Bets and payouts in our database come only from there.
+4. The indexer reads the event back from the chain. Positions and payouts in our database come only from there.
 
-**Odds and payouts.** Each market is an automated market maker (a fixed-product pool, like a small exchange) funded by the house with 50,000 test USD. Each winning share pays $1, so the number of shares you buy is your payout. It can't change afterwards, whatever friends do later.
+**Prices and payouts.** Each market is a fixed-product automated market maker, the same idea that powers many on-chain exchanges. Banter seeds the pool with 50,000 test USD, so there is always someone to trade with and a $500 position barely moves the price. A winning share pays exactly $1, so the number of shares you buy is your payout. It can't change afterwards, whatever anyone does later.
 
-**Settlement.** For Premier League markets that both sources cover, ESPN and Fantasy Premier League must agree. Markets that only one source can settle say "Single source" before anyone bets, and wait longer after full time. A hash of the evidence is stored on-chain. If there is no result 72 hours after closing, anyone can void the market and everyone is refunded.
+**Settlement.** For Premier League markets that both sources cover, ESPN and Fantasy Premier League must agree. Markets that only one source can settle say "Single source" before anyone takes a side, and wait longer after full time. A hash of the evidence is stored on-chain. If there is no result 72 hours after closing, anyone can void the market and everyone is refunded.
 
 ## On Stellar testnet
 
@@ -83,15 +100,17 @@ flowchart TB
 | Test USD token | [`CCA6GQSM...HFQRTPC`](https://stellar.expert/explorer/testnet/contract/CCA6GQSMZNUBBYQL2VQBKRV4NUG7XYDE3K4JZZFERPYO2W6AEHFQRTPC) |
 | Contract deployed | [`cdce9f2c...`](https://stellar.expert/explorer/testnet/tx/cdce9f2c72002f56451abd7e427cb1baabe033eb261e6bb6a6a6d17f489446d4) |
 | A market opened | [`12c2a370...`](https://stellar.expert/explorer/testnet/tx/12c2a370d88db1120d7039c178c935c11d77694513003a45c645d66425a54b59) |
-| A bet, fee paid by Banter | [`36a21a07...`](https://stellar.expert/explorer/testnet/tx/36a21a07f33a1fbacc960b69836f00feda5ee07a4897800fda77ec7af20aaa36) |
+| A position taken, fee paid by Banter | [`36a21a07...`](https://stellar.expert/explorer/testnet/tx/36a21a07f33a1fbacc960b69836f00feda5ee07a4897800fda77ec7af20aaa36) |
 | A result recorded | [`6b1d98f1...`](https://stellar.expert/explorer/testnet/tx/6b1d98f17004e4448099fa6ee5db8b69d2a15164daf48dc4c07b3b2f20680197) |
-| Winners paid | [`7f01ac22...`](https://stellar.expert/explorer/testnet/tx/7f01ac22e84d7cb12cb129b36d7cfc492e5ad0f8f0eea5a6bf15b877e34df78e) |
+| A market paid out | [`7f01ac22...`](https://stellar.expert/explorer/testnet/tx/7f01ac22e84d7cb12cb129b36d7cfc492e5ad0f8f0eea5a6bf15b877e34df78e) |
 
 What we use: Soroban contracts in Rust, OpenZeppelin smart accounts with passkey (secp256r1) signers, sponsored fees, a Stellar asset wrapped as a contract token, and contract events. The full list of addresses is in [deployments/testnet.json](deployments/testnet.json).
 
-## Run it yourself
+## How to run
 
 You need [Node](https://nodejs.org) 22.12 or newer and [pnpm](https://pnpm.io/installation).
+
+The easiest way is the [live app](https://banter.obaseki.dev). To run your own copy:
 
 ```sh
 pnpm install
@@ -109,25 +128,26 @@ BanterAI works without an AI key by using its built-in rules, which cover the co
 | `pnpm -F @banter/server test` | Over 380 server tests: money, limits, settlement, BanterAI, privacy |
 | `pnpm -F @banter/web test` | Money formatting, signing checks, live updates |
 | `pnpm -F @banter/web test:e2e` | 19 journeys in a real browser (needs Chrome) |
-| `pnpm contract:test` | The contract, including random betting sequences (needs Rust) |
+| `pnpm contract:test` | The contract, including random trading sequences (needs Rust) |
 | `pnpm guard` | No secrets in files or history, BanterAI can't reach a signing key, and the committed contract is the deployed one |
 
-Every push runs the server tests on both the local database and real Postgres. The contract's money rules are tested against 10,000 random betting sequences each: after every bet the contract holds exactly what it could owe, and paying everyone empties it to zero. A nightly run repeats sign-up, bets, payouts and refunds on Stellar testnet.
+Every push runs the server tests on both the local database and real Postgres. The contract's money rules are tested against 10,000 random trading sequences each: after every one the contract holds exactly what it could owe, and paying everyone empties it to zero. A nightly run repeats sign-up, positions, payouts and refunds on Stellar testnet.
 
 ## Who can do what with the money
 
 - **You:** only your passkey can spend from your account.
 - **BanterAI:** drafts markets and talks. It has no keys, and a check on every push fails if its code can reach one.
-- **The server:** opens markets, records results and pays fees. It can't take a bet out of the contract: money leaves only as a payout or a refund.
+- **The server:** opens markets, records results and pays fees. It can't take money out of the contract, which only pays out or refunds.
 - **The resolver:** trusted to report what the sources say. Its evidence is hashed on-chain so it can be checked.
 
-If a connection drops in the middle of a bet, the app follows up the same signature instead of asking for a new one, so nobody is charged twice.
+If a connection drops in the middle of a trade, the app follows up the same signature instead of asking for a new one, so nobody is charged twice.
 
 ## Honest limits
 
-- Testnet only. A real launch would need gambling licences, an audited wallet and contract, and licensed football data and images.
+- Testnet only, with our own test USD token. A real launch would need regulatory approval, which differs by country, plus an audited wallet and contract, and licensed football data and images.
+- In the demo circle, the five sample friends are automated and labelled "Demo", and replays settle from recorded results of real matches. Everything still happens on Stellar testnet.
 - ESPN and Fantasy Premier League are free, unofficial data sources, and could change or stop.
-- The $500 per bet limit is enforced by the contract. The $1,000 daily limit is enforced by our server.
+- The $500 per position limit is enforced by the contract. The $1,000 daily limit is enforced by our server.
 - Results rely on our resolver account. More independent resolvers would be the next step.
 - There is no recovery yet if you lose your passkey and it isn't synced to another device.
 - Chat isn't end-to-end encrypted. BanterAI has to read messages to spot claims, and may send them to Groq or Gemini to understand them.

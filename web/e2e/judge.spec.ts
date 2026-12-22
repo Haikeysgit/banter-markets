@@ -18,7 +18,10 @@ test("judge_path_under_120s", async ({ browser }) => {
   await page.getByRole("button", { name: "See a bet settle in 1 min" }).click();
   const replay = page.locator(".card.mk", { hasText: "Historical replay" });
   await expect(replay).toBeVisible({ timeout: 15_000 });
-  await replay.getByRole("button", { name: /^Yes/ }).click();
+  // To be sure of seeing a win, a judge can look at the real score first and back the right side.
+  await replay.getByRole("button", { name: "Peek at the real score" }).click();
+  const [, home, away] = /(\d+)-(\d+)/.exec((await replay.locator(".peek").textContent())!)!;
+  await replay.getByRole("button", { name: Number(home) > Number(away) ? /^Yes/ : /^No/ }).click();
   await page.getByLabel("Amount in dollars").fill("20");
   await page.getByRole("button", { name: "Confirm bet" }).click();
   await expect(page.getByText("You're in.")).toBeVisible();
@@ -26,7 +29,14 @@ test("judge_path_under_120s", async ({ browser }) => {
 
   // Settled from the recorded result, then paid (or not) on-chain.
   await expect(replay.locator(".mk-status")).toHaveText(/Settled (YES|NO)/, { timeout: 90_000 });
-  await expect(replay.locator(".mine")).toHaveText(/You called it: paid \$\d|Not this time\. You lost \$\d/, { timeout: 15_000 });
+  await expect(replay.locator(".mine")).toHaveText(/You called it: paid \$\d+\.\d\d\.\+\$\d/, { timeout: 15_000 });
+  // And the result comes to them: what they made, that it was paid, and what they have now.
+  const result = page.getByRole("dialog", { name: "You called it." });
+  await expect(result).toBeVisible({ timeout: 15_000 });
+  await expect(result).toContainText(/\+\$\d+\.\d\d.*Final score.*\d+-\d+.*Paid to you\$\d+\.\d\dBalance now\$1,0\d\d\.\d\d/s, { timeout: 15_000 });
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await result.getByRole("button", { name: "Done" }).click();
+  await expect(result).toBeHidden();
   expect(Date.now() - started).toBeLessThan(120_000);
 
   // BanterAI said what was happening, in order, and somebody was paid.
@@ -49,5 +59,7 @@ test("judge_path_under_120s", async ({ browser }) => {
 
   // The judge's own record is on their profile.
   await page.getByRole("link", { name: "Profile" }).first().click();
-  await expect(page.locator(".pf-rec")).toContainText(/Calls right\s*[01] of 1/);
+  await expect(page.locator(".pf-rec")).toContainText(/Calls right\s*1 of 1/);
+  await page.getByRole("link", { name: /Ledger/ }).first().click();
+  await expect(page.locator(".st")).toHaveText("Won");
 });

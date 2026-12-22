@@ -1,10 +1,11 @@
 // Shared pieces, built on the approved Volt stylesheet (web/DESIGN.md, design/prototype.html).
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { outcomeFor } from "./lib/outcome";
 import { Icon } from "./icons";
 import type { FxView, MarketCard as Card } from "./lib/api";
 import { useFx } from "./lib/data";
-import { cents, formatNgn, formatRate, formatUsd, percent } from "./lib/money";
+import { formatSigned, cents, formatNgn, formatRate, formatUsd, percent } from "./lib/money";
 
 /** The logo: one file (public/brand/mark.svg), so a new logo is a one-file change. */
 export function Logo({ size = 28 }: { size?: number }) {
@@ -140,14 +141,17 @@ const localDay = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { da
 /** "You: NO $10.00 · pays $26.32", for each side the viewer holds. */
 export function MyPosition({ m }: { m: Card }) {
   const [hidden] = useBalanceHidden();
-  const settled = m.status === "resolved_yes" ? "yes" : m.status === "resolved_no" ? "no" : m.status === "void" ? "void" : null;
-  if (settled) {
-    const staked = BigInt(m.mine.yes.paidIn) + BigInt(m.mine.no.paidIn);
-    if (staked === 0n) return null;
-    const got = settled === "void" ? staked : BigInt(m.mine[settled].payout);
-    const line = settled === "void" ? `Refunded ${formatUsd(got)}.` : got > 0n ? `You called it: paid ${formatUsd(got)}.` : `Not this time. You lost ${formatUsd(staked)}.`;
-    return <p className={`mine${got > staked ? " won" : ""}`}>{hidden ? HIDDEN : line}</p>;
+  const o = outcomeFor(m);
+  if (o) {
+    const line = o.kind === "refunded" ? `Refunded ${formatUsd(o.got)}.` : o.got > 0n ? `You called it: paid ${formatUsd(o.got)}.` : `Not this time. You lost ${formatUsd(o.staked)}.`;
+    return (
+      <p className={`mine res ${o.kind}`}>
+        <span>{hidden ? HIDDEN : line}</span>
+        {!hidden && o.kind !== "refunded" && <b>{formatSigned(o.net)}</b>}
+      </p>
+    );
   }
+  if (m.status !== "open") return null;
   const parts = (["yes", "no"] as const)
     .filter((s) => BigInt(m.mine[s].paidIn) > 0n)
     .map((s) => (
@@ -157,6 +161,19 @@ export function MyPosition({ m }: { m: Card }) {
     ));
   if (!parts.length) return null;
   return <p className="mine">You: {parts.reduce<ReactNode[]>((acc, p, i) => (i ? [...acc, " · ", p] : [p]), [])}</p>;
+}
+
+/** Replays only: the match is long over, so anyone who wants to be sure of a win can look. */
+function Peek({ score }: { score: string }) {
+  const [shown, setShown] = useState(false);
+  return shown ? (
+    <p className="peek">It really finished {score}.</p>
+  ) : (
+    <button className="peek" type="button" onClick={() => setShown(true)}>
+      <Icon name="eye" size={14} />
+      Peek at the real score
+    </button>
+  );
 }
 
 /** Re-render every second while a market is about to close (replay countdowns). */
@@ -200,7 +217,7 @@ export function MarketArt({ art }: { art: Card["art"] }) {
 export function MarketCard({ m, onBet, pays }: { m: Card; onBet?: (side: "yes" | "no") => void; pays?: { yes?: bigint; no?: bigint } }) {
   useTicking(m.closeAt);
   const open = m.status === "open" && Date.parse(m.closeAt) > Date.now();
-  const status = STATUS[m.status] ?? (!open ? "Betting closed" : undefined);
+  const status = STATUS[m.status] ? `${STATUS[m.status]}${m.result?.score ? ` · ${m.result.score}` : ""}` : !open ? (m.replay ? "Closed. Checking the real result…" : "Betting closed") : undefined;
   return (
     <div className="card mk" data-market={m.id}>
       <div className="mk-hd">
@@ -232,6 +249,7 @@ export function MarketCard({ m, onBet, pays }: { m: Card; onBet?: (side: "yes" |
           </button>
         </div>
       )}
+      {open && m.replay?.peek && <Peek score={m.replay.peek} />}
       <MyPosition m={m} />
       <div className="mk-meta">
         <span className="row-m">

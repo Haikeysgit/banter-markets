@@ -214,7 +214,7 @@ function ReplayChip() {
     setBusy(true);
     try {
       await api("/demo/replay", { body: {} });
-      toast("Replay is live: bet in the next 45 seconds");
+      toast("Replay is live: pick a side in the next 45 seconds");
     } catch (e) {
       toast(e instanceof ApiError ? e.message : "Couldn't start a replay. Try again.");
     } finally {

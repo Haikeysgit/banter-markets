@@ -17,6 +17,8 @@ const FILTERS: { key: "all" | LedgerRow["kind"]; label: string }[] = [
 ];
 const LABEL: Record<LedgerRow["kind"], string> = { bet: "Bet", payout: "Payout", refund: "Refund", withdrawal: "Withdrawal", faucet: "Free test dollars" };
 
+const STATE: Record<NonNullable<LedgerRow["state"]>, string> = { open: "Open", won: "Won", lost: "Lost", refunded: "Refunded" };
+
 /** The sum of a user's ledger rows: what their balance should be (review requirement 1). */
 export const ledgerTotal = (rows: LedgerRow[]) => rows.reduce((s, r) => s + BigInt(r.amount), 0n);
 
@@ -61,7 +63,10 @@ export function Ledger() {
                     {LABEL[r.kind].slice(0, 3).toUpperCase()}
                   </span>
                   <span className="grow">
-                    <b>{LABEL[r.kind]}</b>
+                    <b>
+                      {LABEL[r.kind]}
+                      {r.state && <em className={`st ${r.state}`}>{STATE[r.state]}</em>}
+                    </b>
                     <p>{r.detail}</p>
                   </span>
                   <span style={{ textAlign: "right" }}>

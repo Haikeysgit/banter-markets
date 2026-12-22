@@ -138,6 +138,10 @@ export class Indexer {
       if (market.status === status) return;
       await db.update(markets).set({ status, resolvedTx: e.txHash }).where(eq(markets.id, market.id));
       hub.publish(channel, { type: "resolved", data: { marketId: market.id, outcome, txHash: e.txHash } });
+      // Everyone with money in it hears how it went, whichever screen they're on.
+      for (const { userId } of await db.selectDistinct({ userId: bets.userId }).from(bets).where(eq(bets.marketId, market.id))) {
+        hub.publish("global", { type: "result", data: { marketId: market.id }, to: userId });
+      }
       return;
     }
 
@@ -148,8 +152,8 @@ export class Indexer {
         .insert(payouts)
         .values({ eventId: e.id, marketId: market.id, userId: user?.id ?? null, address, amount: BigInt(data.amount as bigint), txHash: e.txHash })
         .onConflictDoNothing({ target: payouts.eventId });
-      // Their balance just grew, whichever screen they're on.
-      if (user && BigInt(data.amount as bigint) > 0n) hub.publish("global", { type: "paid", data: { marketId: market.id }, to: user.id });
+      // Settled for them, win or lose, whichever screen they're on.
+      if (user) hub.publish("global", { type: "paid", data: { marketId: market.id }, to: user.id });
     }
   }
 }

@@ -10,7 +10,7 @@ type SourceLike = {
   onerror: (() => void) | null;
 };
 
-const TYPES = ["message", "market", "bet", "odds", "resolved", "paid", "fx", "snapshot", "left"];
+const TYPES = ["message", "market", "bet", "odds", "resolved", "result", "paid", "fx", "snapshot", "left"];
 const RETRY_MS = 2000;
 
 export class LiveStream {

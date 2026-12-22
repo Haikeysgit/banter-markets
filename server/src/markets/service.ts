@@ -1,6 +1,6 @@
 // Markets: drafts become live on-chain markets; bets are checked, prepared for signing and
 // submitted with sponsored fees. Bet rows themselves are written only by the indexer.
-import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 
 import { HttpError } from "../accounts/service.js";
@@ -198,6 +198,9 @@ export async function card(db: Db, m: Market, viewerId: string) {
   };
   const fx = (m.subject as { fixture?: { key?: string; league?: string } })?.fixture;
   const ss = (m.subject as { season?: { league?: string; label?: string } })?.season;
+  const extra = m.subject as { replay?: boolean; peek?: string };
+  const settled = m.status === "void" || m.status.startsWith("resolved");
+  const [paid] = settled ? await db.select().from(payouts).where(and(eq(payouts.marketId, m.id), eq(payouts.userId, viewerId), gt(payouts.amount, 0n))) : [];
   const [homeKey, awayKey] = fx?.key?.split("|") ?? [];
   return {
     ...view(m),
@@ -206,6 +209,9 @@ export async function card(db: Db, m: Market, viewerId: string) {
     // Season-long markets: which competition and season, for the card sub-line.
     season: ss?.league ? { league: leagueFor(ss.league)?.name ?? "", label: ss.label ?? "" } : undefined,
     art: artFor(m.subject as MarketSubject),
+    // Settled: the final score, and the viewer's own payout once it has landed.
+    result: settled ? { score: (m.evidence as { score?: string } | null)?.score, paid: paid && { amount: paid.amount.toString(), link: `${EXPLORER}${paid.txHash}` } } : undefined,
+    replay: extra.replay ? { peek: extra.peek } : undefined,
     yesBps: rows.length ? rows[rows.length - 1].yesBpsAfter : m.p0Bps,
     pot: pot.toString(),
     whoIsIn: whoIsIn.map((w) => ({ handle: w.handle, side: w.side, amount: w.amount.toString() })),
@@ -380,12 +386,15 @@ export const refused = (e: SponsorRefused) =>
     ? new HttpError(400, "That signature doesn't match your account. Nothing was charged; try again.")
     : new HttpError(429, `That's a lot of activity in an hour. Try again in ${Math.max(1, Math.ceil(e.retryInMs / 60_000))} min. Nothing was charged.`);
 
+/** How one bet turned out, for the ledger: a loss should say so, not just go quiet. */
+const betState = (status: Market["status"], side: Side) => (status === "void" ? "refunded" : status.startsWith("resolved") ? (status === `resolved_${side}` ? "won" : "lost") : "open") as "open" | "won" | "lost" | "refunded";
+
 /** The user's money moves, newest first, each with its Stellar Expert link. */
 export async function ledger(db: Db, user: User, before?: string) {
   const cutoff = before && !Number.isNaN(Date.parse(before)) ? new Date(before) : new Date("9999-01-01");
   const [betRows, payoutRows, grants, outs] = await Promise.all([
     db
-      .select({ at: bets.createdAt, amount: bets.amount, side: bets.side, shares: bets.shares, tx: bets.txHash, question: markets.question, marketId: markets.id })
+      .select({ at: bets.createdAt, amount: bets.amount, side: bets.side, shares: bets.shares, tx: bets.txHash, question: markets.question, marketId: markets.id, status: markets.status })
       .from(bets)
       .innerJoin(markets, eq(markets.id, bets.marketId))
       .where(and(eq(bets.userId, user.id), lt(bets.createdAt, cutoff))),
@@ -398,7 +407,7 @@ export async function ledger(db: Db, user: User, before?: string) {
     db.select().from(withdrawals).where(and(eq(withdrawals.userId, user.id), eq(withdrawals.status, "done"), lt(withdrawals.createdAt, cutoff))),
   ]);
   const rows = [
-    ...betRows.map((b) => ({ kind: "bet" as const, at: b.at, amount: (-b.amount).toString(), detail: `${b.question} · ${b.side.toUpperCase()}`, payoutIfWin: b.shares.toString(), marketId: b.marketId, tx: b.tx })),
+    ...betRows.map((b) => ({ kind: "bet" as const, at: b.at, amount: (-b.amount).toString(), detail: `${b.question} · ${b.side.toUpperCase()}`, payoutIfWin: b.shares.toString(), state: betState(b.status, b.side), marketId: b.marketId, tx: b.tx })),
     ...payoutRows
       .filter((p) => p.amount > 0n)
       .map((p) => ({ kind: p.status === "void" ? ("refund" as const) : ("payout" as const), at: p.at, amount: p.amount.toString(), detail: p.question, marketId: p.marketId, tx: p.tx })),

@@ -15,7 +15,7 @@ import type { Db } from "../db/client.js";
 import { betSubmissions, bets, markets, payouts, users } from "../db/schema.js";
 import { isReplay } from "../markets/service.js";
 import { sourcesFor, type SourceId } from "../football/leagues.js";
-import type { FootballProvider } from "../football/types.js";
+import type { Fixture, FootballProvider } from "../football/types.js";
 import { canonicalJson, evidenceFor, sha256Hex, type Evidence, type Reading } from "./evidence.js";
 import { checkSeasonMarket, type SeasonResolverSource } from "../season/resolve.js";
 import { isAbsent, isSeasonSubject, settle, statFor, type MarketSubject, type MatchSubject } from "./rules.js";
@@ -58,7 +58,7 @@ function contractCode(e: unknown): number | undefined {
  * Put the result on-chain and keep its evidence. If the chain already has a result (the server
  * stopped after resolving but before saving), save the evidence anyway so payouts go out.
  */
-export async function recordResolution(d: ResolverDeps, m: Market, ev: Evidence): Promise<boolean> {
+export async function recordResolution(d: ResolverDeps, m: Market, ev: Evidence, score?: string): Promise<boolean> {
   let tx: string | null = null;
   let alreadyResolved = false;
   try {
@@ -72,12 +72,15 @@ export async function recordResolution(d: ResolverDeps, m: Market, ev: Evidence)
   }
   await d.db
     .update(markets)
-    .set({ evidence: { ...ev, tx, ...(alreadyResolved ? { alreadyResolved } : {}) } })
+    .set({ evidence: { ...ev, tx, ...(score ? { score } : {}), ...(alreadyResolved ? { alreadyResolved } : {}) } })
     .where(and(eq(markets.id, m.id), isNull(markets.evidence)));
   return true;
 }
 
-async function read(d: ResolverDeps, subject: MatchSubject, source: SourceId): Promise<Reading & { absent?: boolean }> {
+/** "Chelsea 2-0 Liverpool", once there is a final score. */
+export const scoreLine = (f: Fixture) => (f.score90 ? `${f.home.name} ${f.score90.home}-${f.score90.away} ${f.away.name}` : undefined);
+
+async function read(d: ResolverDeps, subject: MatchSubject, source: SourceId): Promise<Reading & { absent?: boolean; score?: string }> {
   const provider = d.providers[source];
   const providerId = subject.fixture.providerIds[source];
   if (!provider || !providerId) return { source, providerId: providerId ?? "", outcome: "unknown", responseSha256: "" };
@@ -85,7 +88,7 @@ async function read(d: ResolverDeps, subject: MatchSubject, source: SourceId): P
     const fixture = await provider.getFixture(providerId);
     const data = fixture?.status === "finished" ? await provider.getMatchStats(providerId) : null;
     const outcome = fixture ? settle(subject.spec, fixture, data) : "unknown";
-    return { source, providerId, outcome, responseSha256: sha256Hex(canonicalJson({ fixture, data })), absent: outcome === "unknown" && isAbsent(subject.spec, data) };
+    return { source, providerId, outcome, responseSha256: sha256Hex(canonicalJson({ fixture, data })), score: fixture ? scoreLine(fixture) : undefined, absent: outcome === "unknown" && isAbsent(subject.spec, data) };
   } catch (e) {
     logOf(d)(`${source} lookup failed for ${providerId}`, e);
     return { source, providerId, outcome: "unknown", responseSha256: "" };
@@ -117,7 +120,7 @@ async function resolveOne(d: ResolverDeps, m: Market, now: Date) {
     if (readings.some((r) => r.outcome !== "unknown")) logOf(d)(`market ${m.id}: sources don't agree yet (${answers}); retrying in 15 minutes`);
     return;
   }
-  await recordResolution(d, m, evidenceFor(outcome, readings, now));
+  await recordResolution(d, m, evidenceFor(outcome, readings, now), readings.find((r) => r.score)?.score);
 }
 
 /** Everyone holding a position: bettors the indexer has seen, bets still being written, and the house. */

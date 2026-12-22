@@ -174,6 +174,7 @@ export class FakeChain implements MarketsChain {
           const status = outcome === "void" ? "void" : (`resolved_${outcome}` as const);
           await this.db.update(markets).set({ status, resolvedTx: hash }).where(eq(markets.id, m.id));
           this.hub.publish(m.circleId ? `circle:${m.circleId}` : "global", { type: "resolved", data: { marketId: m.id, outcome, txHash: hash } });
+          for (const { userId } of await this.db.selectDistinct({ userId: bets.userId }).from(bets).where(eq(bets.marketId, m.id))) this.hub.publish("global", { type: "result", data: { marketId: m.id }, to: userId });
         }
         return hash;
       },
@@ -189,6 +190,7 @@ export class FakeChain implements MarketsChain {
           const amount = mine.reduce((t, b) => t + (outcome === "void" ? b.amount : b.side === outcome ? b.shares : 0n), 0n);
           this.balances.set(a, (this.balances.get(a) ?? 0n) + amount);
           await this.db.insert(payouts).values({ eventId: `${hash}:${a}`, marketId: m.id, userId: u.id, address: a, amount, txHash: hash }).onConflictDoNothing();
+          this.hub.publish("global", { type: "paid", data: { marketId: m.id }, to: u.id });
         }
         return hash;
       },

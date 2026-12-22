@@ -17,7 +17,7 @@ import type { Fixture } from "../football/types.js";
 import { insertDraft, isReplay } from "../markets/service.js";
 import { canonicalJson, evidenceFor, sha256Hex, type Reading } from "../resolver/evidence.js";
 import { settle, type MarketSpec, type MatchSubject } from "../resolver/rules.js";
-import { payOne, recordResolution, type ResolverDeps } from "../resolver/worker.js";
+import { payOne, recordResolution, scoreLine, type ResolverDeps } from "../resolver/worker.js";
 import { joinDemo, type DemoDeps } from "./seed.js";
 
 export const REPLAY_WINDOW_MS = 45_000;
@@ -83,10 +83,11 @@ async function openReplay(d: DemoDeps, user: { id: string }, circleId: string): 
   const { espn: f, fpl } = all[done % all.length];
   const spec: MarketSpec = { kind: "team_win", teamKey: f.home.key };
   const played = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(f.kickoffUtc);
-  const subject: MatchSubject & { replay: true } = {
+  const subject: MatchSubject & { replay: true; peek?: string } = {
     fixture: { key: f.key, league: f.league, providerIds: { espn: f.providerIds.espn, fpl: fpl.providerIds.fpl }, kickoffUtc: f.kickoffUtc.toISOString() },
     spec,
     replay: true,
+    peek: scoreLine(f), // the card can show it, so a judge can be sure of seeing a win paid
   };
   const m = await insertDraft(d.db, {
     circleId,
@@ -149,7 +150,7 @@ async function settleReplays(d: DemoDeps): Promise<number> {
     }
     const outcome = readings[0].outcome;
     if (outcome === "unknown" || readings.some((r) => r.outcome !== outcome)) continue;
-    if (!(await recordResolution(rd, m, evidenceFor(outcome, readings, now)))) continue;
+    if (!(await recordResolution(rd, m, evidenceFor(outcome, readings, now), (m.subject as { peek?: string }).peek))) continue;
     const [fresh] = await d.db.select().from(markets).where(eq(markets.id, m.id));
     await payOne(rd, fresh, now);
     settled++;

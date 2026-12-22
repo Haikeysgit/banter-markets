@@ -495,7 +495,18 @@ button.link{color:var(--ink);font-weight:700;text-decoration:underline;text-unde
 .rules-link:hover{color:var(--ink)}
 .rules-row + .rule{margin-top:6px}
 .logo{display:block;border-radius:8px;box-shadow:0 2px 6px -2px rgba(18,18,20,.35)}
-.mine.won{color:var(--yes)}
+.mine.res{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--sunk);font-size:13.5px}
+.mine.res b{font-size:17px;font-weight:800;letter-spacing:-.02em;white-space:nowrap}
+.mine.res.won{background:var(--yes-soft);color:var(--yes)}
+.mine.res.lost b{color:var(--no)}
+.peek{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin-top:10px;font-size:12.5px;font-weight:700;color:var(--mute)}
+button.peek{text-decoration:underline;text-underline-offset:3px}
+.st{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:6px;font-style:normal;font-size:11px;font-weight:700;background:var(--sunk);color:var(--mute);vertical-align:1px}
+.st.won{background:var(--yes-soft);color:var(--yes)} .st.lost{background:var(--no-soft);color:var(--no)}
+.result .net{display:block;margin:2px 0 6px;font-size:38px;font-weight:800;letter-spacing:-.035em;line-height:1.15}
+.result.won .net{color:var(--yes)} .result.lost .net{color:var(--no)}
+.result.lost .ok,.result.refunded .ok{background:var(--sunk);color:var(--mute)}
+.result .facts{text-align:left}
 
 /* ---------- group info: a page beside the chat ---------- */
 /* No sheet or panel may outgrow the screen: it scrolls inside itself. */

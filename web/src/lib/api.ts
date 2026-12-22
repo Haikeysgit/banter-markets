@@ -90,11 +90,14 @@ export type MarketCard = {
   pot: string;
   whoIsIn: { handle: string; side: "yes" | "no"; amount: string }[];
   betCount: number;
+  result?: { score?: string; paid?: { amount: string; link: string } };
+  /** Demo replays of a finished match; `peek` is its real score. */
+  replay?: { peek?: string };
   recentBets: { handle: string; side: "yes" | "no"; amount: string; at: string }[];
   mine: { yes: { paidIn: string; payout: string }; no: { paidIn: string; payout: string } };
 };
 
-export type LedgerRow = { kind: "bet" | "payout" | "refund" | "faucet" | "withdrawal"; at: string; amount: string; detail: string; marketId?: string; tx: string; link: string; payoutIfWin?: string };
+export type LedgerRow = { kind: "bet" | "payout" | "refund" | "faucet" | "withdrawal"; at: string; amount: string; detail: string; marketId?: string; tx: string; link: string; payoutIfWin?: string; state?: "open" | "won" | "lost" | "refunded" };
 
 export type Quote = { shares: string; payout: string; yesBps: number; noBps: number };
 export type Prepared = { authEntries: string[]; invocation: string; quotedShares: string; minShares: string; expirationLedger: number; warning?: string };

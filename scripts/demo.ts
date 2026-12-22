@@ -3,7 +3,7 @@
 // fresh markets contract deployed from the committed wasm. Later runs reuse that deployment.
 // Then it builds the web app and serves app and API together on one port.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { loadOrCreateKeys } from "../server/src/chain/keys.js";
@@ -35,10 +35,9 @@ if (saved) {
   console.log(`\nDeployed. Markets contract ${out.markets}\n`);
 }
 
-if (!existsSync(`${paths.webDist}/index.html`) || process.argv.includes("--rebuild")) {
-  console.log("Building the web app...");
-  await run("pnpm", ["--filter", "@banter/web", "build"]);
-}
+// Always: it takes seconds, and an older build would quietly show an older app.
+console.log("Building the web app...");
+await run("pnpm", ["--filter", "@banter/web", "build"]);
 
 console.log(`\nStarting. Open http://localhost:${PORT} and tap "Try the demo".\n`);
 await run("pnpm", ["--filter", "@banter/server", "start"], demoEnv(ROOT, PORT));

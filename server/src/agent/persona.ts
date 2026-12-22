@@ -39,7 +39,7 @@ export function nudge(question: string, msLeft: number, emptySide?: "YES" | "NO"
 }
 
 export function replayOpen(played: string, secondsLeft: number): string {
-  return `This match was already played on ${played}. Pick a side: betting closes in ${secondsLeft} seconds, then I check the real result and pay the winners.`;
+  return `This match was already played on ${played}. Pick a side: it closes in ${secondsLeft} seconds, then I check the real result and pay whoever called it. Want to see a win land? Peek at the real score on the card first.`;
 }
 
 export const REPLAY_CLOSED = "Betting is closed. Checking the real result and settling on Stellar now.";

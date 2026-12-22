@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from "react-router";
 
 import { Toaster } from "./components";
+import { ResultSheet } from "./screens/Result";
 import { Icon, IconSprite, type IconName } from "./icons";
 import { Logo } from "./components";
 import { CircleCrest } from "./components";
@@ -86,6 +87,7 @@ function Shell({ children }: { children: ReactNode }) {
       </nav>
       <main className="main">{children}</main>
       <SidePanel />
+      <ResultSheet />
       {!inChat && (
         <nav className="tabs" aria-label="Main">
           {NAV.filter((n) => n.tab).map((n) => (

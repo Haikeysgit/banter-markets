@@ -108,8 +108,9 @@ export function applyEvent(qc: QueryClient, e: LiveEvent) {
       return refresh(...odds);
     case "resolved":
       return refresh(...odds, ["board"], keys.record, ...money);
+    case "result":
     case "paid":
-      return refresh(...money, keys.myBets, keys.record);
+      return refresh(...money, keys.myBets, keys.record, ["circle-markets"]);
   }
 }
 

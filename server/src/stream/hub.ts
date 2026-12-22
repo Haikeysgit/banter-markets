@@ -3,7 +3,7 @@
 // the gap fell out of the buffer, the subscriber is told to fetch a snapshot instead (eng review R7).
 import { randomUUID } from "node:crypto";
 
-export type StreamType = "message" | "market" | "bet" | "odds" | "resolved" | "paid" | "fx" | "snapshot" | "left";
+export type StreamType = "message" | "market" | "bet" | "odds" | "resolved" | "result" | "paid" | "fx" | "snapshot" | "left";
 export type StreamEvent = { id: string; channel: string; type: StreamType; data: unknown };
 type Stored = StreamEvent & { seq: number; to?: string };
 
