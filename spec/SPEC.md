@@ -322,7 +322,7 @@ everything ─> O1
 
 Sequencing rationale: S1 and S2 can each invalidate the design (passkey contract calls, data availability), so they run first, on day 1. The contract follows S1 because its auth shape depends on how the smart account signs. The demo kit comes last because it exercises every other part.
 
-## Effort Estimate (owner + Claude pace)
+## Effort Estimate
 
 | Component | Days |
 |---|---|

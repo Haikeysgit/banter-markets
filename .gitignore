@@ -25,3 +25,7 @@ Thumbs.db
 
 # Local tool settings: never committed
 .claude/
+
+# Working notes and design tool state (local only)
+docs/superpowers/
+.impeccable/

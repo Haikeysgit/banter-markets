@@ -71,6 +71,8 @@ svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow)}
 .muted{color:var(--mute)}
 .ngn{color:var(--mute);font-weight:500}
+.win .ngn{display:block;white-space:nowrap}
+.win .ngn .rate{display:block;margin-left:0}
 
 /* tab bar */
 .tabs{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;z-index:20;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);padding:8px 6px max(22px,env(safe-area-inset-bottom))}
