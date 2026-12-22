@@ -4,13 +4,13 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
 import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
-import { migrate as migratePg } from "drizzle-orm/node-postgres/migrator";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
+import { migrate } from "./migrate.js";
 import * as schema from "./schema.js";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "migrations");
@@ -26,7 +26,7 @@ export async function createDb(opts: { url?: string; dir?: string; memory?: bool
     // A dropped idle connection is replaced on the next query; unhandled, it would end the process.
     pool.on("error", (e) => console.error("database connection dropped; reconnecting", e.message));
     const db = drizzlePg(pool, { schema });
-    await migratePg(db, { migrationsFolder: MIGRATIONS });
+    await migrate(pool, MIGRATIONS);
     // Same query API as the PGlite driver; the cast keeps one Db type for callers.
     return { db: db as unknown as Db, close: () => pool.end() };
   }
