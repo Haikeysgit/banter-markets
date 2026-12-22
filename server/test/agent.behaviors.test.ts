@@ -122,22 +122,33 @@ describe("BanterAI in the chat", () => {
     expect(after[1].body).toMatch(/2\+ goals/);
   });
 
-  it("offers_at_most_once_per_20_messages", async () => {
-    const { llm } = fakeLlm({
-      "Saka will score": { kind: "player_stat", player: "Saka", stat: "goals", op: "gte", n: 1 },
-      "Haaland scores 2": { kind: "player_stat", player: "Haaland", stat: "goals", op: "gte", n: 2 },
-    });
-    const t = await setup({ llm });
+  const TWO_CLAIMS = {
+    "Saka will score": { kind: "player_stat", player: "Saka", stat: "goals", op: "gte", n: 1 },
+    "Haaland scores 2": { kind: "player_stat", player: "Haaland", stat: "goals", op: "gte", n: 2 },
+  };
+
+  it("offers_again_only_after_5_more_messages", async () => {
+    const t = await setup({ llm: fakeLlm(TWO_CLAIMS).llm });
     await t.say("Saka will score, I'm sure");
     expect(await t.agentSaid()).toHaveLength(1); // unprompted offer
     await t.say("Haaland scores 2 tonight", t.tunde.id);
     expect(await t.agentSaid()).toHaveLength(1); // too soon for another
-    for (let i = 0; i < 10; i++) await t.say(`lol ${i}`);
+    for (let i = 0; i < 3; i++) await t.say(`lol ${i}`);
     await t.say("Haaland scores 2 tonight", t.tunde.id);
-    expect(await t.agentSaid()).toHaveLength(1); // 11 messages later: still too soon
-    for (let i = 0; i < 8; i++) await t.say(`lol again ${i}`);
+    expect(await t.agentSaid()).toHaveLength(1); // 4 messages in between: still too soon
     await t.say("Haaland scores 2 tonight", t.tunde.id);
-    expect(await t.agentSaid()).toHaveLength(2); // 20 messages later
+    expect(await t.agentSaid()).toHaveLength(2); // 5 in between
+  });
+
+  it("the_demo_circle_answers_every_claim_it_can_settle", async () => {
+    // A judge types two or three messages, not twenty (owner, 2026-12-22).
+    const t = await setup({ llm: fakeLlm(TWO_CLAIMS).llm });
+    await t.db.update(circles).set({ isDemo: true }).where(eq(circles.id, t.circle.id));
+    await t.say("Saka will score, I'm sure");
+    await t.say("Haaland scores 2 tonight", t.tunde.id);
+    expect(await t.agentSaid()).toHaveLength(2);
+    await t.say("lol what a day");
+    expect(await t.agentSaid()).toHaveLength(2); // plain chat is still left alone
   });
 
   it("everyday_ways_of_making_a_claim_reach_the_ai", async () => {

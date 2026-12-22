@@ -163,7 +163,7 @@ Name and memory (owner, 2026-12-21):
 - **Name.** The agent is **BanterAI** everywhere: the chat name, the avatar label and the tag. Members call it with `@BanterAI`. Typing `@` in the composer suggests BanterAI and the circle's members.
 - **Memory.** BanterAI keeps conversation state per circle: the last 30 messages, the draft it is working on, and any open clarifying question with the fields still missing. A follow-up ("no, second half", "make it 2+", "Chelsea, not Arsenal") edits the open draft instead of starting over. State expires after the market is created, after "Not now", or after 30 minutes idle. It is stored server-side, so it survives reloads and works for every member.
 
-Rules: never moves money; at most one unprompted offer per 20 messages; per-circle toggle "agent listens to arguments" (default on); persona playful, no slurs, no insults about identity, no pressure to bet more.
+Rules: never moves money; at most one unprompted offer per 5 messages (no gap in the demo circle); per-circle toggle "agent listens to arguments" (default on); persona playful, no slurs, no insults about identity, no pressure to bet more.
 
 Fallback with no LLM key: a rule-based parser handles at least these patterns: `<player> will score`, `<player> scores <n>+`, `<team> (will) beat/win (against) <team>`, `<team> vs <team> over/under <n> goals`, `<player> gets booked/carded`, `<player> starts`. Demo chips always produce valid markets.
 

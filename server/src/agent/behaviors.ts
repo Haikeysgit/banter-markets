@@ -1,7 +1,7 @@
 // BanterAI in a circle's chat (spec, Agent jobs):
 // - @BanterAI always gets a reply: a draft card, a question, a refusal with the reason, an answer
 //   about the open market, or what it can do.
-// - Untagged claims become at most one unprompted offer per 20 messages, only in circles that
+// - Untagged claims become an unprompted offer at most every 5 messages (no gap in the demo circle), only in circles that
 //   allow it and only while an LLM is available (spec D18: spotting pauses on the rule parser).
 // - Follow-ups edit the open card without a tag.
 // - Scheduled: a nudge 10 minutes before kickoff and a result announcement, each once.
@@ -18,7 +18,8 @@ import type { DraftDeps } from "./draft.js";
 import type { LlmChain } from "./llm.js";
 import * as persona from "./persona.js";
 
-export const OFFER_EVERY = 20;
+/** Messages between unprompted offers, so BanterAI joins in without taking over (owner, 2026-12-22). */
+export const OFFER_EVERY = 5;
 const NUDGE_MS = 10 * 60_000;
 const USD = 10_000_000n;
 
@@ -130,12 +131,12 @@ export class BanterAI {
     }
   }
 
-  /** An unprompted offer is allowed: circle listens, an LLM is up, it looks like a claim, 20 messages since the last. */
+  /** An unprompted offer is allowed: circle listens, an LLM is up, it looks like a claim, and enough messages since the last. */
   private async mayOffer(m: IncomingMessage, text: string): Promise<boolean> {
     if (!this.d.llm?.available() || !CLAIMISH.test(text)) return false;
     const [c] = await this.d.db.select().from(circles).where(eq(circles.id, m.circleId));
     if (!c?.agentListens) return false;
-    if (c.agentLastOfferSeq === null) return true;
+    if (c.isDemo || c.agentLastOfferSeq === null) return true;
     const [cur] = await this.d.db.select({ seq: messages.seq }).from(messages).where(eq(messages.id, m.id));
     const [{ n }] = await this.d.db
       .select({ n: sql<number>`count(*)::int` })

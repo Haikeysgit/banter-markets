@@ -61,7 +61,7 @@ export const circles = pgTable("circles", {
   inviteCode: text("invite_code").notNull().unique(),
   ownerId: uuid("owner_id").notNull().references(() => users.id),
   agentListens: boolean("agent_listens").notNull().default(true),
-  /** Message seq of BanterAI's last unprompted offer here (at most one per 20 messages). */
+  /** Message seq of BanterAI's last unprompted offer here (offers are spaced out). */
   agentLastOfferSeq: bigint("agent_last_offer_seq", { mode: "number" }),
   isDemo: boolean("is_demo").notNull().default(false),
   createdAt: ts("created_at").notNull().defaultNow(),
