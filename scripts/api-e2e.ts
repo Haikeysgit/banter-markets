@@ -91,11 +91,18 @@ step("quote", `$10 pays $${Number(q.payout) / 1e7}`);
 
 const prep = must(await app.inject({ method: "POST", url: "/api/bets/prepare", headers: { cookie }, payload: { marketId: draft.id, side: "yes", amount } }), 200, "prepare");
 const signed = (await signForAccount(prep.authEntries.map((a: string) => xdr.SorobanAuthorizationEntry.fromXDR(a, "base64")), wallet.address, owner)).map((e) => e.toXDR("base64"));
-const sub = must(await app.inject({ method: "POST", url: "/api/bets/submit", headers: { cookie }, payload: { marketId: draft.id, signedAuth: signed, invocation: prep.invocation } }), 200, "submit");
+const first = must(await app.inject({ method: "POST", url: "/api/bets/submit", headers: { cookie }, payload: { marketId: draft.id, signedAuth: signed, invocation: prep.invocation } }), 200, "submit");
+// Answered when Stellar accepts it; the payout is locked when it confirms a few seconds later.
+const settled = async (b: { id: string; hash: string; shares: string | null }) => {
+  for (let i = 0; i < 10 && b.shares === null; i++) b = must(await app.inject({ method: "GET", url: `/api/bets/${b.id}`, headers: { cookie } }), 200, "bet result");
+  if (b.shares === null) throw new Error(`bet ${b.id} never confirmed`);
+  return b as { id: string; hash: string; shares: string };
+};
+const sub = await settled(first);
 step("bet placed with sponsored fee", `${sub.hash}  locked payout $${Number(sub.shares) / 1e7}`);
 if (BigInt(sub.shares) < BigInt(prep.minShares)) throw new Error("locked payout below the 95% floor");
 
-const again = must(await app.inject({ method: "POST", url: "/api/bets/submit", headers: { cookie }, payload: { marketId: draft.id, signedAuth: signed, invocation: prep.invocation } }), 200, "resubmit");
+const again = await settled(must(await app.inject({ method: "POST", url: "/api/bets/submit", headers: { cookie }, payload: { marketId: draft.id, signedAuth: signed, invocation: prep.invocation } }), 200, "resubmit"));
 if (again.hash !== sub.hash) throw new Error("resubmit paid twice");
 step("resubmitting the same signature returned the same bet");
 

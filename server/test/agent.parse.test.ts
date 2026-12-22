@@ -24,6 +24,27 @@ const drafted = (o: DraftOutcome) => {
   return { ...o.draft, subject: o.draft.subject as MarketSubject };
 };
 
+describe("a match named only to say which one", () => {
+  // The claim is about the goals, not the team, so a model may leave the team out.
+  const reading = (claim: ParsedClaim) => ({ available: () => true, parse: async () => ({ claim }) }) as unknown as LlmChain;
+  const goals: ParsedClaim = { kind: "total_goals", op: "gte", n: 3 };
+  const parse = (text: string, claim = goals) => parseClaim(text, { userTz: TZ, nowUtc: NOW }, reading(claim));
+
+  it("is_picked_up_from_the_message", async () => {
+    expect(await parse("over 2.5 goals in the Arsenal game")).toEqual({ claim: { ...goals, team: "Arsenal" } });
+    expect(await parse("I'm telling you, over 2.5 goals in Real Madrid's next match!")).toEqual({ claim: { ...goals, team: "Real Madrid" } });
+    expect(await parse("both teams to score in Chelsea vs Spurs", { kind: "both_teams_score" })).toEqual({ claim: { kind: "both_teams_score", team: "Chelsea", opponent: "Spurs" } });
+  });
+
+  it("is_never_invented_or_overruled", async () => {
+    for (const t of ["over 2.5 goals in this game", "over 2.5 goals in the next match", "over 2.5 goals in their game"]) expect(await parse(t), t).toEqual({ claim: goals });
+    const own: ParsedClaim = { ...goals, team: "Leeds" };
+    expect(await parse("Leeds over 2.5 goals in the Arsenal game", own)).toEqual({ claim: own });
+    const saka: ParsedClaim = { kind: "player_stat", player: "Saka", stat: "goals", op: "gte", n: 1 };
+    expect(await parse("Saka scores in the Arsenal game", saka)).toEqual({ claim: saka });
+  });
+});
+
 describe("rule-based fallback (spec: 6 patterns x 3)", () => {
   const cases: [string, Partial<ParsedClaim>][] = [
     // <player> will score
@@ -40,6 +61,9 @@ describe("rule-based fallback (spec: 6 patterns x 3)", () => {
     ["Barca go beat Real Madrid tomorrow", { kind: "team_win", team: "Barca", opponent: "Real Madrid", when: "tomorrow" }],
     // <team> vs <team> over/under <n> goals
     ["Arsenal vs Chelsea over 2.5 goals", { kind: "total_goals", team: "Arsenal", opponent: "Chelsea", op: "gte", n: 3 }],
+    ["over 2.5 goals in the Arsenal game", { kind: "total_goals", team: "Arsenal", op: "gte", n: 3 }],
+    ["Under 3 goals in Man City's next match", { kind: "total_goals", team: "Man City", op: "lte", n: 2 }],
+    ["over 2.5 goals in Liverpool v Leeds", { kind: "total_goals", team: "Liverpool", opponent: "Leeds", op: "gte", n: 3 }],
     ["Liverpool v Leeds under 1.5 goals", { kind: "total_goals", team: "Liverpool", opponent: "Leeds", op: "lte", n: 1 }],
     ["City vs Spurs over 3 goals", { kind: "total_goals", team: "City", opponent: "Spurs", op: "gte", n: 4 }],
     // <player> gets booked/carded

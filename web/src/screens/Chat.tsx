@@ -11,7 +11,8 @@ import { BetSheet } from "./BetSheet";
 import { GroupInfo } from "./GroupInfo";
 import { Table } from "./Table";
 
-const SUGGEST = ["@BanterAI Saka scores 2+", "@BanterAI Arsenal beat Chelsea", "@BanterAI over 2.5 goals"];
+/** Each one works whatever the fixture list: they're about a next match, not one that may not exist. */
+const SUGGEST = ["@BanterAI Saka scores 2+", "@BanterAI Arsenal win their next match", "@BanterAI over 2.5 goals in the Liverpool game"];
 
 /** A circle's chat: friends, BanterAI and the markets it drafts, live. */
 export function Chat() {

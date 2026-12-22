@@ -24,20 +24,41 @@ function when(raw: string | undefined): string | undefined {
 const tidy = (s: string) => s.trim().replace(/\s+/g, " ");
 const withWhen = (c: ParsedClaim, w: string | undefined): ParsedClaim => (w ? { ...c, when: w } : c);
 
+/** Over 2.5 means 3+; under 2.5 means 2 or fewer; over 3 means 4+; under 3 means 2 or fewer. */
+function line(side: string, goals: string): { op: "gte" | "lte"; n: number } {
+  const n = Number(goals);
+  return side.toLowerCase() === "over" ? { op: "gte", n: Math.floor(n) + 1 } : { op: "lte", n: Math.ceil(n) - 1 };
+}
+
 const COUNT_WORDS: Record<string, number> = { brace: 2, "hat-trick": 3, "hat trick": 3, hattrick: 3, "two": 2, "three": 3, "four": 4 };
 
 type Rule = { re: RegExp; build: (m: RegExpMatchArray) => ParsedClaim };
 
+/** Words that point at a match without naming it: "in this game", "in their next match". */
+const POINTS_AT = /\b(?:the|this|that|his|her|their|our|your|my|next|any|every|each|all|both|first|last|same|one|a|an)\b/i;
+const IN_FIXTURE = new RegExp(`\\b(?:in|for)\\s+(?:the\\s+)?${NAME}${VS}${NAME}(?:\\s+(?:game|match))?${WHEN}$`, "i");
+const IN_TEAMS_GAME = new RegExp(`\\b(?:in|for)\\s+(?:the\\s+)?${NAME}(?:['’]s)?\\s+(?:next\\s+)?(?:game|match)\\b`, "i");
+
+/** The match a message names only to say which one: "over 2.5 goals in the Arsenal game". */
+export function matchNamedIn(text: string): { team: string; opponent?: string } | undefined {
+  const t = tidy(text.replace(/[!?.]+$/g, ""));
+  const two = t.match(IN_FIXTURE);
+  const names = two ? [two[1], two[2]] : [t.match(IN_TEAMS_GAME)?.[1]];
+  if (names.some((n) => !n || POINTS_AT.test(n))) return undefined;
+  const [team, opponent] = names.map((n) => tidy(n!));
+  return { team, ...(opponent ? { opponent } : {}) };
+}
+
 const RULES: Rule[] = [
+  // over/under <n> goals in <team>'s game / in <team> vs <team>
+  {
+    re: /^(over|under)\s+(\d+(?:\.5)?)\s+goals?\s+((?:in|for)\s+.+)$/i,
+    build: (m) => ({ kind: "total_goals", ...matchNamedIn(m[3]), ...line(m[1], m[2]) }),
+  },
   // <team> vs <team> over/under <n> goals
   {
     re: new RegExp(`^${NAME}${VS}${NAME}\\s+(over|under)\\s+(\\d+(?:\\.5)?)\\s+goals?${WHEN}$`, "i"),
-    build: (m) => {
-      const line = Number(m[4]);
-      const over = m[3].toLowerCase() === "over";
-      // Over 2.5 means 3+; under 2.5 means 2 or fewer; over 3 means 4+; under 3 means 2 or fewer.
-      return withWhen({ kind: "total_goals", team: tidy(m[1]), opponent: tidy(m[2]), op: over ? "gte" : "lte", n: over ? Math.floor(line) + 1 : Math.ceil(line) - 1 }, when(m[5]));
-    },
+    build: (m) => withWhen({ kind: "total_goals", team: tidy(m[1]), opponent: tidy(m[2]), ...line(m[3], m[4]) }, when(m[5])),
   },
   // <player> gets booked / carded
   {

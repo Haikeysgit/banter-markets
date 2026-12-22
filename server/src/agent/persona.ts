@@ -2,10 +2,10 @@
 // never people; never pushes anyone to bet more). A test checks every line against banned phrases.
 
 export const HELP =
-  'Tag me with a claim the match can settle, like "@BanterAI Saka scores", "Arsenal beat Chelsea" or "over 2.5 goals in Liverpool v Leeds". I\'ll turn it into a market.';
+  'Tag me with a claim the match can settle, like "@BanterAI Saka scores", "Arsenal win their next match" or "over 2.5 goals in the Liverpool game". I\'ll turn it into a market.';
 
 export const OPINION =
-  "That's an opinion, and football data can't settle it. Try something the match can prove, like \"Saka scores\" or \"Arsenal beat Chelsea\".";
+  "That's an opinion, and football data can't settle it. Try something the match can prove, like \"Saka scores\" or \"Arsenal win their next match\".";
 
 export const NO_OPEN_MARKET = "There's no open market in this circle yet. Tag me with a claim and I'll make one.";
 
