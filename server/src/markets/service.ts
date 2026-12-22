@@ -200,7 +200,8 @@ export async function card(db: Db, m: Market, viewerId: string) {
   const ss = (m.subject as { season?: { league?: string; label?: string } })?.season;
   const extra = m.subject as { replay?: boolean; peek?: string };
   const settled = m.status === "void" || m.status.startsWith("resolved");
-  const [paid] = settled ? await db.select().from(payouts).where(and(eq(payouts.marketId, m.id), eq(payouts.userId, viewerId), gt(payouts.amount, 0n))) : [];
+  // Nobody is signed in on a public share link, so there is no payout of theirs to look up.
+  const [paid] = settled && viewerId ? await db.select().from(payouts).where(and(eq(payouts.marketId, m.id), eq(payouts.userId, viewerId), gt(payouts.amount, 0n))) : [];
   const [homeKey, awayKey] = fx?.key?.split("|") ?? [];
   return {
     ...view(m),
