@@ -20,7 +20,7 @@ export type Op = "gte" | "eq" | "lte";
 export type PlayerRef = { name: string; teamKey: string; aliases?: string[] };
 
 export type TeamStatName =
-  | "corners" | "shots" | "shots_on_target" | "fouls" | "offsides" | "yellow" | "red"
+  | "goals" | "corners" | "shots" | "shots_on_target" | "fouls" | "offsides" | "yellow" | "red"
   | "saves" | "possession" | "tackles" | "passes";
 
 export type PlayerStatName =
@@ -29,6 +29,8 @@ export type PlayerStatName =
 
 export type MarketSpec =
   | { kind: "team_win"; teamKey: string }
+  /** Win by at least n goals. */
+  | { kind: "win_by"; teamKey: string; n: number }
   | { kind: "draw" }
   | { kind: "scoreline"; home: number; away: number }
   | { kind: "total_goals"; op: Op; n: number }
@@ -40,6 +42,8 @@ export type MarketSpec =
   | { kind: "half_time"; result: string }
   | { kind: "player_stat"; player: PlayerRef; stat: PlayerStatName; op: Op; n: number }
   | { kind: "player_starts"; player: PlayerRef }
+  /** Starts or comes on as a substitute. */
+  | { kind: "player_plays"; player: PlayerRef }
   /** First goal of the match by this player; own goals are skipped. */
   | { kind: "first_scorer"; player: PlayerRef }
   /** A goal by either team before this minute of the match clock (stoppage counts at 45 or 90). */
@@ -63,6 +67,7 @@ export const isSeasonSubject = (s: MarketSubject): s is SeasonSubject => "season
 export function statFor(spec: MarketSpec): Stat {
   switch (spec.kind) {
     case "team_win":
+    case "win_by":
     case "draw":
     case "scoreline":
     case "total_goals":
@@ -77,8 +82,10 @@ export function statFor(spec: MarketSpec): Stat {
       return "goal_before_minute";
     case "player_starts":
       return "starts";
+    case "player_plays":
+      return "played";
     case "team_stat":
-      return spec.stat;
+      return spec.stat === "goals" ? "scoreline" : spec.stat;
     case "player_stat":
       return PLAYER_STAT[spec.stat];
   }
@@ -91,7 +98,7 @@ const PLAYER_STAT: Record<PlayerStatName, Stat> = {
 };
 
 const TEAM_FIELD: Record<TeamStatName, keyof TeamStat> = {
-  corners: "corners", shots: "shots", shots_on_target: "shotsOnTarget", fouls: "fouls", offsides: "offsides",
+  goals: "goals", corners: "corners", shots: "shots", shots_on_target: "shotsOnTarget", fouls: "fouls", offsides: "offsides",
   yellow: "yellow", red: "red", saves: "saves", possession: "possessionPct", tackles: "tackles", passes: "passes",
 };
 
@@ -166,6 +173,17 @@ function teamStat(spec: Extract<MarketSpec, { kind: "team_stat" }>, f: Fixture, 
   return compare(total, spec.op, spec.n);
 }
 
+/**
+ * The player isn't in this source's line-up for a "starts" or "plays" market. That usually means
+ * they weren't in the squad, but it could be a spelling we don't know, so it never settles alone:
+ * the resolver accepts it only next to another source that says NO.
+ */
+export function isAbsent(spec: MarketSpec, data: MatchStats | null): boolean {
+  if (spec.kind !== "player_starts" && spec.kind !== "player_plays") return false;
+  const squad = data?.players.filter((p) => p.teamKey === spec.player.teamKey) ?? [];
+  return squad.length >= 11 && !findPlayer(data!, spec.player);
+}
+
 export function settle(spec: MarketSpec, f: Fixture, data: MatchStats | null): Outcome {
   if (f.status === "postponed" || f.status === "abandoned") return "void";
   if (f.status !== "finished" || !data || !f.score90) return "unknown";
@@ -177,6 +195,10 @@ export function settle(spec: MarketSpec, f: Fixture, data: MatchStats | null): O
     case "team_win": {
       const gf = goalsFor(spec.teamKey);
       return gf === undefined ? "unknown" : yesNo(gf > goalsAgainst(spec.teamKey)!);
+    }
+    case "win_by": {
+      const gf = goalsFor(spec.teamKey);
+      return gf === undefined ? "unknown" : yesNo(gf - goalsAgainst(spec.teamKey)! >= spec.n);
     }
     case "draw":
       return yesNo(h === a);
@@ -191,6 +213,8 @@ export function settle(spec: MarketSpec, f: Fixture, data: MatchStats | null): O
       return ga === undefined ? "unknown" : yesNo(ga === 0);
     }
     case "team_stat":
+      // Goals come from the 90-minute score, which holds even when extra time was played.
+      if (spec.stat === "goals") return compare(spec.teamKey === "both" ? h + a : goalsFor(spec.teamKey), spec.op, spec.n);
       return teamStat(spec, f, data);
     case "half_time": {
       if (spec.result !== "draw" && goalsFor(spec.result) === undefined) return "unknown";
@@ -212,6 +236,10 @@ export function settle(spec: MarketSpec, f: Fixture, data: MatchStats | null): O
     case "player_starts": {
       const p = findPlayer(data, spec.player);
       return !p || p.started === null ? "unknown" : yesNo(p.started);
+    }
+    case "player_plays": {
+      const p = findPlayer(data, spec.player);
+      return p ? yesNo(p.played) : "unknown";
     }
     case "player_stat": {
       const p = findPlayer(data, spec.player);

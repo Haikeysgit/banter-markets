@@ -4,13 +4,20 @@ import { requireUser } from "../accounts/routes.js";
 import type { Db } from "../db/client.js";
 import type { Hub } from "../stream/hub.js";
 import { prepareWithdraw, submitWithdraw } from "../wallet/service.js";
+import type { Provisioner } from "../accounts/provision.js";
 import { HttpError } from "../accounts/service.js";
 import { isMember } from "../circles/service.js";
 import { leaderboard } from "./leaderboard.js";
-import { circleMarkets, dismissDraft, ledger, marketDetail, matchdayMarkets, myBets, openMarket, prepareBet, quoteMarket, submitBet, type MarketsChain } from "./service.js";
+import { betResult, circleMarkets, dismissDraft, ledger, marketDetail, matchdayMarkets, myBets, openMarket, prepareBet, quoteMarket, submitBet, type MarketsChain } from "./service.js";
 
-export function marketRoutes(app: FastifyInstance, deps: { db: Db; chain: MarketsChain; hub: Hub; now: () => Date }) {
+export function marketRoutes(app: FastifyInstance, deps: { db: Db; chain: MarketsChain; wallets: Provisioner; hub: Hub; now: () => Date }) {
   const { db, chain, hub, now } = deps;
+  // Anything that touches the user's money waits until a brand-new wallet is ready.
+  const holder = async (req: Parameters<typeof requireUser>[1]) => {
+    const u = await user(req);
+    await deps.wallets.ready(u);
+    return u;
+  };
   const user = (req: Parameters<typeof requireUser>[1]) => requireUser(db, req, now());
 
   app.post<{ Params: { id: string } }>("/api/markets/:id/create", async (req) => openMarket(db, chain, hub, await user(req), req.params.id, now()));
@@ -32,7 +39,7 @@ export function marketRoutes(app: FastifyInstance, deps: { db: Db; chain: Market
     return { rows: await leaderboard(db, { circleId, since }) };
   });
 
-  app.get("/api/me/balance", async (req) => ({ balance: (await chain.balanceOf((await user(req)).accountAddress)).toString() }));
+  app.get("/api/me/balance", async (req) => ({ balance: (await chain.balanceOf((await holder(req)).accountAddress)).toString() }));
 
   app.post<{ Params: { id: string } }>("/api/markets/:id/dismiss", async (req, reply) => {
     await dismissDraft(db, await user(req), req.params.id);
@@ -43,11 +50,14 @@ export function marketRoutes(app: FastifyInstance, deps: { db: Db; chain: Market
     quoteMarket(db, chain, await user(req), req.params.id, String(req.query.side), String(req.query.amount)),
   );
 
-  app.post("/api/bets/prepare", async (req) => prepareBet(db, chain, await user(req), (req.body ?? {}) as any, now()));
+  app.post("/api/bets/prepare", async (req) => prepareBet(db, chain, await holder(req), (req.body ?? {}) as any, now()));
 
   app.post("/api/bets/submit", async (req) => submitBet(db, chain, await user(req), (req.body ?? {}) as any, now(), req.ip));
 
-  app.post("/api/wallet/withdraw/prepare", async (req) => prepareWithdraw(db, chain, await user(req), (req.body ?? {}) as any, now()));
+  /** The final word on a bet that was accepted but hadn't confirmed yet: waits for it. */
+  app.get<{ Params: { id: string } }>("/api/bets/:id", async (req) => betResult(db, await user(req), req.params.id));
+
+  app.post("/api/wallet/withdraw/prepare", async (req) => prepareWithdraw(db, chain, await holder(req), (req.body ?? {}) as any, now()));
 
   app.post("/api/wallet/withdraw/submit", async (req) => submitWithdraw(db, chain, await user(req), (req.body ?? {}) as any, now(), req.ip));
 

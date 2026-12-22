@@ -11,6 +11,8 @@ import {
   type Transaction,
 } from "@stellar/stellar-sdk";
 
+import { Lane, type SendOpts } from "./lanes.js";
+
 export const RPC_URL = process.env.STELLAR_RPC_URL ?? "https://soroban-testnet.stellar.org";
 export const PASSPHRASE = Networks.TESTNET;
 export const FRIENDBOT = "https://friendbot.stellar.org";
@@ -44,18 +46,28 @@ export async function buildTx(source: string, op: xdr.Operation): Promise<Transa
     .build();
 }
 
+/** The same, for simulation only: that ignores the sequence number, so there's no need to read it. */
+export function buildSimTx(source: string, op: xdr.Operation): Transaction {
+  return new TransactionBuilder(new Account(source, "0"), { fee: BASE_FEE, networkPassphrase: PASSPHRASE }).addOperation(op).setTimeout(60).build();
+}
+
+const lanes = new Map<string, Lane>();
+/** The one lane every transaction from this account goes through. */
+export function laneFor(key: Keypair): Lane {
+  const id = key.publicKey();
+  let l = lanes.get(id);
+  if (!l) lanes.set(id, (l = new Lane(key, server, PASSPHRASE)));
+  return l;
+}
+
 /** Simulate, sign with the source (it pays the fee), submit and wait. */
-export async function submitOp(source: Keypair, op: xdr.Operation): Promise<Sent> {
-  const tx = await server.prepareTransaction(await buildTx(source.publicKey(), op));
-  tx.sign(source);
-  return sendAndWait(tx);
+export function submitOp(source: Keypair, op: xdr.Operation, o?: SendOpts): Promise<Sent> {
+  return laneFor(source).send(op, o);
 }
 
 /** Classic (non-contract) operation: sign and submit without simulation. */
-export async function submitClassic(source: Keypair, op: xdr.Operation): Promise<Sent> {
-  const tx = await buildTx(source.publicKey(), op);
-  tx.sign(source);
-  return sendAndWait(tx);
+export function submitClassic(source: Keypair, op: xdr.Operation): Promise<Sent> {
+  return laneFor(source).send(op, { simulate: false });
 }
 
 export async function sendAndWait(tx: Transaction): Promise<Sent> {
@@ -76,7 +88,7 @@ export async function sendAndWait(tx: Transaction): Promise<Sent> {
 
 /** Read-only contract call through simulation. */
 export async function simulateRead(source: string, op: xdr.Operation): Promise<xdr.ScVal> {
-  const sim = await server.simulateTransaction(await buildTx(source, op));
+  const sim = await server.simulateTransaction(buildSimTx(source, op));
   if (rpc.Api.isSimulationError(sim)) throw new Error(`simulation failed: ${sim.error}`);
   if (!sim.result) throw new Error("simulation returned no result");
   return sim.result.retval;

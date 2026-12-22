@@ -1,9 +1,9 @@
 // Fee sponsor: wraps a user's signed auth entries in a transaction our sponsor account pays for.
 // It pays only for allowlisted calls and under rate limits (eng review R6), so nobody can drain it.
-import { Address, Keypair, Operation, TransactionBuilder, rpc, xdr, type Transaction } from "@stellar/stellar-sdk";
+import { Address, Keypair, Operation, xdr } from "@stellar/stellar-sdk";
 
-import { ContractCallError } from "./errors.js";
-import { PASSPHRASE, buildTx, server as defaultRpc } from "./network.js";
+import type { LanePool } from "./lanes.js";
+import { laneFor } from "./network.js";
 
 /** Contract functions a user may have the sponsor pay for. House and resolver calls are excluded. */
 const USER_FUNCTIONS = new Set(["buy", "payout"]);
@@ -70,46 +70,22 @@ export class SponsorGuard {
 
 export class SponsorRefused extends Error {}
 
-/** Wait for a submitted transaction. Throws on failure or after `timeoutMs` (default 60 s). */
-export async function pollUntilIncluded(
-  hash: string,
-  opts: { rpc?: Pick<rpc.Server, "getTransaction">; timeoutMs?: number; intervalMs?: number } = {},
-) {
-  const client = opts.rpc ?? defaultRpc;
-  const timeoutMs = opts.timeoutMs ?? 60_000;
-  const intervalMs = opts.intervalMs ?? 1_500;
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const res = await client.getTransaction(hash);
-    if (res.status === rpc.Api.GetTransactionStatus.SUCCESS) return res;
-    if (res.status === rpc.Api.GetTransactionStatus.FAILED) throw new Error(`tx ${hash} failed on-chain`);
-    await new Promise((r) => setTimeout(r, intervalMs));
-  }
-  throw new Error(`tx ${hash} not included after ${Math.round(timeoutMs / 1000)} s`);
-}
-
 /**
  * Pay for and submit a user's call. `signedAuth` are the user's signed auth entries (base64 XDR,
  * signed in the browser or by the demo wallet); `fn` is the host function they signed for.
  */
 export async function submitSponsored(
-  deps: { sponsor: Keypair; allow: Allow; guard: SponsorGuard; rpc?: rpc.Server },
+  deps: { sponsor: Keypair; allow: Allow; guard: SponsorGuard; pool?: LanePool },
   signedAuth: string[],
   fn: xdr.HostFunction,
   caller: Caller,
+  onSent?: (hash: string) => void,
 ): Promise<{ hash: string; returnValue?: xdr.ScVal }> {
   if (!checkAllowlist(fn, deps.allow)) throw new SponsorRefused("this call is not sponsored");
   if (!deps.guard.take(caller)) throw new SponsorRefused("too many sponsored transactions, try again later");
-  const client = deps.rpc ?? defaultRpc;
   const auth = signedAuth.map((a) => xdr.SorobanAuthorizationEntry.fromXDR(a, "base64"));
-  const tx = await buildTx(deps.sponsor.publicKey(), Operation.invokeHostFunction({ func: fn, auth }));
-  const sim = await client.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(sim)) throw new ContractCallError(sim.error);
-  const normalized = TransactionBuilder.fromXDR(tx.toXDR(), PASSPHRASE) as Transaction;
-  const ready = rpc.assembleTransaction(normalized, sim).build();
-  ready.sign(deps.sponsor);
-  const sent = await client.sendTransaction(ready);
-  if (sent.status === "ERROR") throw new Error("the network rejected the transaction");
-  const done = await pollUntilIncluded(sent.hash, { rpc: client });
-  return { hash: sent.hash, returnValue: (done as rpc.Api.GetSuccessfulTransactionResponse).returnValue };
+  const op = Operation.invokeHostFunction({ func: fn, auth });
+  // Any of our accounts can pay: the user's signature is on the call, not on the transaction.
+  const { hash, result } = await (deps.pool ?? laneFor(deps.sponsor)).send(op, { onSent, urgent: !caller.system });
+  return { hash, returnValue: result.returnValue };
 }

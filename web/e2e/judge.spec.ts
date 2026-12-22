@@ -26,6 +26,13 @@ test("judge_path_under_120s", async ({ browser }) => {
 
   // Settled from the recorded result, then paid (or not) on-chain.
   await expect(replay.locator(".mk-status")).toHaveText(/Settled (YES|NO)/, { timeout: 90_000 });
-  await expect(replay.locator(".mine")).toHaveText(/You called it: paid \$\d|Not this time\./, { timeout: 15_000 });
+  await expect(replay.locator(".mine")).toHaveText(/You called it: paid \$\d|Not this time\. You lost \$\d/, { timeout: 15_000 });
   expect(Date.now() - started).toBeLessThan(120_000);
+
+  // BanterAI said what was happening, in order, and somebody was paid.
+  await expect(page.locator(".chat")).toContainText(/Betting is closed\..*It finished .+ \d+-\d+ .+ Paid out: @/s, { timeout: 15_000 });
+
+  // Public markets of several kinds are waiting on Matchday.
+  await page.getByRole("link", { name: "Matchday" }).first().click();
+  await expect(page.locator(".card.mk")).toHaveCount(4);
 });

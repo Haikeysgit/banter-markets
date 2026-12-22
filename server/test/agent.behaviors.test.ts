@@ -26,7 +26,10 @@ afterEach(async () => {
 function fakeLlm(known: Record<string, object>) {
   const seen: string[] = [];
   const fetchFn = async (_u: string | URL | Request, init?: RequestInit) => {
-    const msg = JSON.parse(JSON.parse(String(init?.body)).messages.at(-1).content).message as string;
+    const user = JSON.parse(JSON.parse(String(init?.body)).messages.at(-1).content);
+    // The second look at a finished question (agent.meaning.test.ts) isn't a chat message.
+    if ("question" in user) return new Response(JSON.stringify({ choices: [{ message: { content: '{"meaning":"same"}' } }] }));
+    const msg = user.message as string;
     seen.push(msg);
     const claim = Object.entries(known).find(([k]) => msg.includes(k))?.[1];
     const content = JSON.stringify(claim ? { type: "claim", claim } : { type: "none" });
@@ -232,10 +235,18 @@ describe("BanterAI scheduled messages", () => {
     await t.ai.tick();
     const said = await t.agentSaid();
     expect(said).toHaveLength(1);
-    expect(said[0].body).toMatch(/10 minutes/);
+    expect(said[0].body).toMatch(/closes in 10 minutes/);
     expect(said[0].body).toMatch(/nobody on NO/i); // one side is empty
     await t.ai.tick();
     expect(await t.agentSaid()).toHaveLength(1); // once per market
+  });
+
+  it("nudge_says_the_real_time_left", async () => {
+    // A market opened just before the close must not claim there are 10 minutes.
+    const t = await setup();
+    await openMarket(t.db, t.circle.id, new Date(NOW.getTime() + 2 * MIN));
+    await t.ai.tick();
+    expect((await t.agentSaid())[0].body).toMatch(/closes in 2 minutes/);
   });
 
   it("announce_after_resolve_names_winners", async () => {

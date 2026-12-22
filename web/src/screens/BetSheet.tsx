@@ -1,14 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { HIDDEN, Naira, Rules, Sheet, TxLink, localTime, useBalanceHidden } from "../components";
+import { HIDDEN, Naira, Rules, Sheet, TxLink, localTime, toast, useBalanceHidden } from "../components";
 import { Icon } from "../icons";
 import { ApiError, api, type MarketCard, type Prepared, type Quote } from "../lib/api";
 import { keys, useBalance, useConfig, useMe } from "../lib/data";
 import { cents, formatUsd, parseAmount, percent } from "../lib/money";
 import { signBet, signerFor } from "../lib/wallet";
 
-type Phase = { kind: "form" } | { kind: "signing" } | { kind: "moved"; was: bigint; now: bigint } | { kind: "done"; paid: bigint; quoted: bigint; tx: string };
+type Phase = { kind: "form" } | { kind: "signing" } | { kind: "moved"; was: bigint; now: bigint } | { kind: "placed"; least: bigint; tx: string } | { kind: "done"; paid: bigint; quoted: bigint; tx: string };
 
 /** Place a bet: the payout is quoted live, frozen on Confirm, and locked when the bet lands. */
 export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "yes" | "no" } | null; onClose: () => void }) {
@@ -23,7 +23,9 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
   const [phase, setPhase] = useState<Phase>({ kind: "form" });
   const [err, setErr] = useState<string | null>(null);
 
+  const showing = useRef<string | null>(null);
   useEffect(() => {
+    showing.current = bet?.market.id ?? null;
     if (!bet) return;
     setSide(bet.side);
     setAmount("10");
@@ -69,14 +71,26 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
     const frozen = payout; // the quote freezes on Confirm
     setErr(null);
     setPhase({ kind: "signing" });
+    // Once the bet is sent, the sheet may be closed or on another market when it confirms.
+    let sent = false;
+    const here = () => showing.current === m.id;
     try {
       const prepared = await api<Prepared>("/bets/prepare", { body: { marketId: m.id, side, amount: stake.toString() } });
       const signedAuth = await signBet(prepared, { account: me.data.user.accountAddress, markets: cfg.data.markets, token: cfg.data.token, side, amount: stake }, signerFor(me.data.user));
-      const res = await api<{ hash: string; shares: string }>("/bets/submit", { body: { marketId: m.id, signedAuth, invocation: prepared.invocation } });
+      const first = await api<{ id: string; hash: string; shares: string | null }>("/bets/submit", { body: { marketId: m.id, signedAuth, invocation: prepared.invocation } });
+      let shares = first.shares;
+      if (shares === null) {
+        // Stellar has it; the exact payout is locked when it confirms, a few seconds from now.
+        sent = true;
+        setPhase({ kind: "placed", least: BigInt(prepared.minShares), tx: cfg.data.explorer + first.hash });
+        shares = (await api<{ shares: string }>(`/bets/${first.id}`)).shares;
+      }
+      const res = { hash: first.hash, shares };
       await Promise.all([qc.invalidateQueries({ queryKey: keys.balance }), qc.invalidateQueries({ queryKey: keys.me }), qc.invalidateQueries({ queryKey: keys.ledger })]);
       if (m.circleId) qc.invalidateQueries({ queryKey: keys.markets(m.circleId) });
-      setPhase({ kind: "done", paid: BigInt(res.shares), quoted: frozen, tx: cfg.data.explorer + res.hash });
+      if (here()) setPhase({ kind: "done", paid: BigInt(res.shares), quoted: frozen, tx: cfg.data.explorer + res.hash });
     } catch (e) {
+      if (sent && !here()) return toast(`Your bet didn't go through: ${(e as Error).message}`);
       if (e instanceof ApiError && e.extra.code === "odds_moved") {
         setPhase({ kind: "moved", was: frozen, now: BigInt(String(e.extra.newQuote)) });
         setQuote((q) => (q ? { ...q, shares: String(e.extra.newQuote) } : q));
@@ -100,6 +114,22 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
           <p>
             Payout locked: {formatUsd(phase.paid)} if {side.toUpperCase()}.
             {phase.paid < phase.quoted && ` The odds moved a little while it landed: quoted ${formatUsd(phase.quoted)}, filled at ${formatUsd(phase.paid)}.`}
+          </p>
+          <p style={{ marginTop: 8 }}>
+            <TxLink href={phase.tx} />
+          </p>
+          <button className="btn ghost block" style={{ marginTop: 16 }} type="button" onClick={onClose}>
+            Back to chat
+          </button>
+        </div>
+      ) : phase.kind === "placed" ? (
+        <div className="done" aria-live="polite">
+          <div className="ok">
+            <Icon name="check" size={26} />
+          </div>
+          <h2 className="done-h">Bet placed.</h2>
+          <p>
+            Pays at least {formatUsd(phase.least)} if {side.toUpperCase()}. Locking your exact payout on Stellar, a few seconds…
           </p>
           <p style={{ marginTop: 8 }}>
             <TxLink href={phase.tx} />
@@ -188,7 +218,7 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
           )}
           <button className="btn primary block" style={{ marginTop: 16 }} type="button" disabled={!!problem || payout === undefined || phase.kind === "signing"} onClick={confirm}>
             <Icon name="auth" />
-            {phase.kind === "signing" ? "Confirm on your device…" : phase.kind === "moved" ? "Bet at the new price" : "Confirm bet"}
+            {phase.kind === "signing" ? (me.data?.user.signerKind === "demo" ? "Placing your bet…" : "Confirm on your device…") : phase.kind === "moved" ? "Bet at the new price" : "Confirm bet"}
           </button>
         </>
       )}

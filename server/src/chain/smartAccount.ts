@@ -9,6 +9,7 @@ import {
   Address,
   Keypair,
   Operation,
+  StrKey,
   buildAuthorizationEntryPreimage,
   hash,
   xdr,
@@ -47,18 +48,38 @@ export function walletSigner(s: { kind: "passkey"; publicKey: string; credential
   return xdr.ScVal.scvVec([sym("External"), new Address(verifier).toScVal(), xdr.ScVal.scvBytes(keyData)]);
 }
 
-/** Deploy a smart account whose only signer is `signer`. `payer` (the sponsor) pays the fee. */
-export async function deployWallet(payer: Keypair, signer: xdr.ScVal): Promise<{ address: string; hash: string }> {
-  const sent = await submitOp(
-    payer,
-    Operation.createCustomContract({
-      address: new Address(payer.publicKey()),
-      wasmHash: Buffer.from(ACCOUNT_WASM_HASH, "hex"),
-      salt: randomBytes(32),
-      constructorArgs: [xdr.ScVal.scvVec([signer]), xdr.ScVal.scvMap([])],
+/** Each signer has one wallet address, known before it's deployed: deploying again can't make a second. */
+const walletSalt = (signer: xdr.ScVal) => Buffer.from(hash(Buffer.concat([Buffer.from("banter wallet v1"), Buffer.from(signer.toXdr())])));
+
+export function walletAddress(payer: string, signer: xdr.ScVal): string {
+  const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
+    new xdr.HashIdPreimageContractId({
+      networkId: hash(Buffer.from(PASSPHRASE)) as any,
+      contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
+        new xdr.ContractIdPreimageFromAddress({ address: new Address(payer).toScAddress(), salt: walletSalt(signer) as any }),
+      ),
     }),
   );
-  return { address: Address.fromScVal(sent.result.returnValue!).toString(), hash: sent.hash };
+  return StrKey.encodeContract(Buffer.from(hash(Buffer.from(preimage.toXdr()))));
+}
+
+/** Deploy a smart account whose only signer is `signer`. `payer` (the sponsor) pays the fee. Safe to repeat. */
+export async function deployWallet(payer: Keypair, signer: xdr.ScVal, send: (op: xdr.Operation) => Promise<{ hash: string }> = (op) => submitOp(payer, op)): Promise<{ address: string; hash?: string }> {
+  const address = walletAddress(payer.publicKey(), signer);
+  try {
+    const sent = await send(
+      Operation.createCustomContract({
+        address: new Address(payer.publicKey()),
+        wasmHash: Buffer.from(ACCOUNT_WASM_HASH, "hex"),
+        salt: walletSalt(signer),
+        constructorArgs: [xdr.ScVal.scvVec([signer]), xdr.ScVal.scvMap([])],
+      }),
+    );
+    return { address, hash: sent.hash };
+  } catch (e) {
+    if (/ExistingValue|already exists/i.test(String(e))) return { address }; // an earlier try did land
+    throw e;
+  }
 }
 
 /** Deploy a smart account whose only signer is `owner`'s Ed25519 key. `payer` pays the fee. */

@@ -3,11 +3,11 @@
 import { z } from "zod";
 
 export const PLAYER_STATS = ["goals", "assists", "booked", "yellow", "red", "own_goals", "shots", "shots_on_target", "fouls", "fouls_won", "offsides", "saves", "minutes"] as const;
-export const TEAM_STATS = ["corners", "shots", "shots_on_target", "fouls", "offsides", "yellow", "red", "saves", "possession", "tackles", "passes"] as const;
+export const TEAM_STATS = ["goals", "corners", "shots", "shots_on_target", "fouls", "offsides", "yellow", "red", "saves", "possession", "tackles", "passes"] as const;
 
 export const ClaimSchema = z
   .object({
-    kind: z.enum(["team_win", "draw", "scoreline", "total_goals", "both_teams_score", "clean_sheet", "team_stat", "half_time", "player_stat", "player_starts", "first_scorer", "goal_before", "season"]),
+    kind: z.enum(["team_win", "draw", "scoreline", "total_goals", "both_teams_score", "clean_sheet", "team_stat", "half_time", "player_stat", "player_starts", "player_plays", "win_by", "unbeaten", "first_scorer", "goal_before", "season"]),
     /** Names as typed ("Saka", "Man City"); checked later. */
     player: z.string().min(1).max(60).optional(),
     team: z.string().min(1).max(60).optional(),

@@ -12,6 +12,7 @@ import fastifyStatic from "@fastify/static";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { Provisioner } from "./accounts/provision.js";
 import { ChallengeStore } from "./accounts/signers.js";
 import { EXPLORER } from "./chain/network.js";
 import { demoRoutes } from "./demo/routes.js";
@@ -51,6 +52,8 @@ export function buildApp(deps: AppDeps) {
 
   const hub = deps.hub ?? new Hub();
   const challenges = new ChallengeStore(now);
+  const wallets = new Provisioner({ db: deps.db, chain: deps.chain, now });
+  if (deps.chain.planWallet) app.addHook("onReady", async () => void wallets.resume().catch((e) => app.log.error(e)));
   app.decorate("hub", hub);
 
   app.get("/api/health", async () => ({ ok: true }));
@@ -59,6 +62,7 @@ export function buildApp(deps: AppDeps) {
     accountRoutes(scope, {
       db: deps.db,
       chain: deps.chain,
+      wallets,
       now,
       secureCookies: deps.config.env === "production",
       site: { origin: deps.config.webOrigin, rpId: deps.config.rpId },
@@ -69,7 +73,7 @@ export function buildApp(deps: AppDeps) {
     fxRoutes(scope, { db: deps.db, now });
     if (deps.demo) demoRoutes(scope, deps.demo);
     shareRoutes(scope, { db: deps.db, now, origin: deps.config.webOrigin, webIndex: deps.config.webDist ? `${deps.config.webDist}/index.html` : undefined });
-    if (deps.markets) marketRoutes(scope, { db: deps.db, chain: deps.markets, hub, now });
+    if (deps.markets) marketRoutes(scope, { db: deps.db, chain: deps.markets, wallets, hub, now });
   });
   // Production: the built web app from this same origin (cookies and passkeys need one site).
   // Files are served as they are; any other page route gets the app, which routes in the browser.

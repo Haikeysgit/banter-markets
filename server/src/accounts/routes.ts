@@ -1,3 +1,4 @@
+import type { Provisioner } from "./provision.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 
@@ -24,7 +25,8 @@ export async function requireUser(db: Db, req: FastifyRequest, now: Date) {
 
 export function accountRoutes(
   app: FastifyInstance,
-  deps: { db: Db; chain: Chain; now: () => Date; secureCookies: boolean; site: { origin: string; rpId: string }; challenges: ChallengeStore },
+  deps: { db: Db;
+    wallets: Provisioner; chain: Chain; now: () => Date; secureCookies: boolean; site: { origin: string; rpId: string }; challenges: ChallengeStore },
 ) {
   const { db, chain, now } = deps;
   const setSession = (reply: FastifyReply, token: string) =>
@@ -37,20 +39,24 @@ export function accountRoutes(
     const { handle, signer } = body.data;
     // Check what we can before paying for a wallet.
     await assertCanRegister(db, handle, signer.publicKey);
-    const accountAddress = await chain.createWallet(signer, { ip: req.ip });
+    const planned = chain.planWallet?.(signer, { ip: req.ip });
+    const accountAddress = planned ?? (await chain.createWallet(signer, { ip: req.ip }));
     const { user, token } = await registerUser(
       db,
-      { handle, accountAddress, signerKind: signer.kind, signerPublicKey: signer.publicKey, credentialId: signer.kind === "passkey" ? signer.credentialId : undefined },
+      { handle, accountAddress, signerKind: signer.kind, signerPublicKey: signer.publicKey, credentialId: signer.kind === "passkey" ? signer.credentialId : undefined, walletPending: !!planned },
       now(),
     );
     setSession(reply, token);
     // Sign-up includes the first $1,000 of test dollars (spec, Accounts). A faucet hiccup does
     // not undo the sign-up; the user can claim from Add money.
     let faucet: { hash?: string; error?: string } = {};
-    try {
-      faucet = await grantFaucet(db, chain, user.id, now());
-    } catch (e) {
-      faucet = { error: e instanceof Error ? e.message : "faucet unavailable" };
+    if (planned) void deps.wallets.start(user).catch(() => {});
+    else {
+      try {
+        faucet = await grantFaucet(db, chain, user.id, now());
+      } catch (e) {
+        faucet = { error: e instanceof Error ? e.message : "faucet unavailable" };
+      }
     }
     reply.code(201);
     return { user: publicUser(user), faucet };
@@ -89,7 +95,11 @@ export function accountRoutes(
     return reply.code(204).send();
   });
 
-  app.post("/api/faucet", async (req) => grantFaucet(db, chain, (await requireUser(db, req, now())).id, now()));
+  app.post("/api/faucet", async (req) => {
+    const u = await requireUser(db, req, now());
+    await deps.wallets.ready(u);
+    return grantFaucet(db, chain, u.id, now());
+  });
 
   app.patch("/api/me/limits", async (req) => {
     const body = z.object({ perBet: z.string().optional(), daily: z.string().optional() }).safeParse(req.body);

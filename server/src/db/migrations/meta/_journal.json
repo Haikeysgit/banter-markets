@@ -71,6 +71,13 @@
       "when": 1797869849995,
       "tag": "0009_friendly_gressill",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797910771861,
+      "tag": "0010_talented_centennial",
+      "breakpoints": true
     }
   ]
 }

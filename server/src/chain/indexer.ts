@@ -34,19 +34,36 @@ export class Indexer {
     },
   ) {}
 
+  /** Something of ours just landed: read it now instead of at the next poll. */
+  kick() {
+    if (this.polling) this.again = true;
+    else if (this.timer) {
+      clearTimeout(this.timer);
+      void this.tick();
+    }
+  }
+
   start() {
-    const tick = async () => {
-      try {
-        await this.pollOnce();
-        this.backoffMs = 2_000;
-      } catch (e) {
-        // Rate limits and RPC hiccups: back off up to 30 s, never crash the server.
-        this.backoffMs = Math.min(this.backoffMs * 2, 30_000);
-        this.deps.log?.("indexer poll failed", e);
-      }
-      this.timer = setTimeout(tick, this.backoffMs);
-    };
-    this.timer = setTimeout(tick, 0);
+    this.timer = setTimeout(() => void this.tick(), 0);
+  }
+
+  private polling = false;
+  private again = false;
+
+  private async tick() {
+    this.polling = true;
+    try {
+      await this.pollOnce();
+      this.backoffMs = 2_000;
+    } catch (e) {
+      // Rate limits and RPC hiccups: back off up to 30 s, never crash the server.
+      this.backoffMs = Math.min(this.backoffMs * 2, 30_000);
+      this.deps.log?.("indexer poll failed", e);
+    }
+    this.polling = false;
+    const wait = this.again ? 0 : this.backoffMs;
+    this.again = false;
+    this.timer = setTimeout(() => void this.tick(), wait);
   }
 
   stop() {

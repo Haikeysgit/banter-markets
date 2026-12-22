@@ -8,6 +8,7 @@ const WILL = "(?:will |to |go |gon |gonna |shall )?";
 const WHEN = "(?:\\s+(today|tonight|tomorrow|this weekend|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:mon|tues|wednes|thurs|fri|satur|sun)day))?";
 const COMPETITION = "premier league|epl|prem|la liga|laliga|serie a|bundesliga|ligue 1|ligue un|champions league|ucl|league|title";
 const THIS_SEASON = "(?:\\s+this\\s+(?:season|year))?";
+const NEXT = "(?:\\s+(?:in\\s+)?(?:his|their|the)?\\s*next\\s+(?:game|match))?";
 const VS = "\\s+(?:vs\\.?|v\\.?|versus|against)\\s+";
 
 const OPINION = /\b(best|better than|worse than|worst|overrated|underrated|goat|greatest|the truth|deserves?|world class|finished|washed)\b/i;
@@ -43,9 +44,19 @@ const RULES: Rule[] = [
     re: new RegExp(`^${NAME}\\s+(?:gets?|${WILL}get|${WILL}collect|collects?)\\s+(?:booked|carded|a card|a yellow(?: card)?|yellow(?: card)?)${WHEN}$`, "i"),
     build: (m) => withWhen({ kind: "player_stat", player: tidy(m[1]), stat: "booked", op: "gte", n: 1 }, when(m[2])),
   },
+  // <player> plays / features / comes on
+  {
+    re: new RegExp(`^${NAME}\\s+(?:plays|features|${WILL}(?:play|feature|come on))${NEXT}${WHEN}$`, "i"),
+    build: (m) => withWhen({ kind: "player_plays", player: tidy(m[1]) }, when(m[2])),
+  },
+  // <player> is benched: a claim about starting
+  {
+    re: new RegExp(`^${NAME}\\s+${WILL}(?:be\\s+|get\\s+)?(?:benched|dropped)${NEXT}${WHEN}$`, "i"),
+    build: (m) => withWhen({ kind: "player_starts", player: tidy(m[1]) }, when(m[2])),
+  },
   // <player> starts
   {
-    re: new RegExp(`^${NAME}\\s+(?:starts|${WILL}start)${WHEN}$`, "i"),
+    re: new RegExp(`^${NAME}\\s+(?:starts|${WILL}start)${NEXT}${WHEN}$`, "i"),
     build: (m) => withWhen({ kind: "player_starts", player: tidy(m[1]) }, when(m[2])),
   },
   // <player> scores <n>+ / <n> or more / a brace / a hat-trick
@@ -78,6 +89,11 @@ const RULES: Rule[] = [
     re: new RegExp(`^${NAME}\\s+${WILL}finish\\s+(?:above|ahead of|over)\\s+${NAME}${THIS_SEASON}$`, "i"),
     build: (m) => ({ kind: "season", team: tidy(m[1]), outcome: "above", opponent: tidy(m[2]) }),
   },
+  // <team> won't lose ("won't" has become "will" by now)
+  {
+    re: new RegExp(`^${NAME}\\s+(?:will lose|(?:is |are )?unbeaten|avoid defeat)${NEXT}${WHEN}$`, "i"),
+    build: (m) => withWhen({ kind: "unbeaten", team: tidy(m[1]) }, when(m[2])),
+  },
   // <team> (will) beat / win against <team>
   {
     re: new RegExp(`^${NAME}\\s+${WILL}(?:beat|defeat|win against|win vs\\.?|win over|win)\\s+${NAME}${WHEN}$`, "i"),
@@ -86,7 +102,13 @@ const RULES: Rule[] = [
 ];
 
 export function fallbackParse(text: string): ParseResult {
-  const t = tidy(text.replace(/@banterai\b/gi, "").replace(/[!?.]+$/g, ""));
+  // "Won't score" is the NO side of "will score": the market is the same.
+  const t = tidy(
+    text
+      .replace(/@banterai\b/gi, "")
+      .replace(/[!?.]+$/g, "")
+      .replace(/\b(?:will not|won['’]?t|no go|(?:is|are) not going to|(?:is|are)n['’]?t going to)\b/gi, "will"),
+  );
   if (!t) return null;
   if (OPINION.test(t) && /\b(is|are|was|be|dey)\b/i.test(t)) {
     return { refuse: OPINION_REPLY };

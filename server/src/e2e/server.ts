@@ -11,6 +11,7 @@ import { loadConfig } from "../config.js";
 import { createDb } from "../db/client.js";
 import { Hub } from "../stream/hub.js";
 import { E2E_MARKETS, E2E_TOKEN, FakeChain } from "./fakeChain.js";
+import { runFeatured } from "../markets/matchday.js";
 import { e2eFootball } from "./fixtures.js";
 
 const port = Number(process.env.E2E_PORT ?? 8797);
@@ -43,5 +44,6 @@ const app = buildApp({
   agent: banterAI,
   demo,
 });
+await runFeatured({ db, hub, chain, draft: e2eFootball(), topScorer: async (k) => (k === "arsenal" ? "Bukayo Saka" : k === "manchester-city" ? "Erling Haaland" : undefined), now: () => new Date() });
 await app.listen({ port, host: "127.0.0.1" });
 console.log(`e2e server on ${port}`);

@@ -1,11 +1,13 @@
 // "Replay a finished match" (spec, Judge demo kit): a market on a real past Premier League match,
-// labeled historical replay. Betting stays open for 45 seconds, then it settles from the recorded
+// labeled historical replay. Betting stays open for about 45 seconds, then it settles from the recorded
 // ESPN and Fantasy Premier League responses (both must agree, as in live settlement) and pays out on
 // Stellar testnet, so a judge sees the whole loop in about two minutes.
-import { and, eq, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
 
 import { HttpError } from "../accounts/service.js";
 import { CIRCLE_LIQUIDITY } from "../agent/draft.js";
+import { winnersOf } from "../agent/behaviors.js";
+import * as persona from "../agent/persona.js";
 import { postAgentMessage } from "../circles/service.js";
 import { markets } from "../db/schema.js";
 import { EspnProvider } from "../football/espn.js";
@@ -19,6 +21,8 @@ import { payOne, recordResolution, type ResolverDeps } from "../resolver/worker.
 import { joinDemo, type DemoDeps } from "./seed.js";
 
 export const REPLAY_WINDOW_MS = 45_000;
+/** Opening the market on Stellar takes a few seconds: don't take them out of the betting time. */
+const OPENING_MS = 8_000;
 const RECORDED = [new Date("2026-12-05T00:00:00Z"), new Date("2026-12-14T23:59:59Z")] as const;
 
 const providers = (dir: string) => {
@@ -64,9 +68,9 @@ export async function startReplay(d: DemoDeps, user: { id: string }): Promise<{ 
     question: `Historical replay: Will ${f.home.name} beat ${f.away.name}?`,
     kind: spec.kind,
     subject,
-    ruleText: `A replay of the real match played ${played}, settled from the recorded ESPN and Fantasy Premier League results. YES if ${f.home.name} won in 90 minutes plus stoppage; a draw is NO. Betting closes 45 seconds after the market opens, then it settles and pays out on Stellar testnet.`,
+    ruleText: `A replay of the real match played ${played}, settled from the recorded ESPN and Fantasy Premier League results. YES if ${f.home.name} won in 90 minutes plus stoppage; a draw is NO. Betting closes about 45 seconds after the market opens, then it settles and pays out on Stellar testnet.`,
     sourceMode: "dual",
-    closeAt: new Date(now.getTime() + REPLAY_WINDOW_MS),
+    closeAt: new Date(now.getTime() + REPLAY_WINDOW_MS + OPENING_MS),
     liquidity: CIRCLE_LIQUIDITY,
     p0Bps: 5000,
   });
@@ -78,6 +82,7 @@ export async function startReplay(d: DemoDeps, user: { id: string }): Promise<{ 
     throw new HttpError(502, "Couldn't open the replay on Stellar. Try again.");
   }
   await postAgentMessage(d.db, d.hub, circleId, m.question, d.now(), m.id);
+  await postAgentMessage(d.db, d.hub, circleId, persona.replayOpen(played, Math.max(1, Math.round((m.closeAt.getTime() - d.now().getTime()) / 1000))), d.now());
   return { marketId: m.id };
 }
 
@@ -92,6 +97,10 @@ export async function settleDueReplays(d: DemoDeps): Promise<number> {
   const rd: ResolverDeps = { db: d.db, chain: d.resolver, providers: p, houseAddress: d.houseAddress, now: d.now, log: d.log };
   let settled = 0;
   for (const m of due) {
+    if (!m.nudgedAt) {
+      await postAgentMessage(d.db, d.hub, m.circleId!, persona.REPLAY_CLOSED, d.now());
+      await d.db.update(markets).set({ nudgedAt: now }).where(eq(markets.id, m.id));
+    }
     const subject = m.subject as MatchSubject; // replays are always one recorded match
     const readings: Reading[] = [];
     for (const source of ["espn", "fpl"] as const) {
@@ -107,5 +116,21 @@ export async function settleDueReplays(d: DemoDeps): Promise<number> {
     await payOne(rd, fresh, now);
     settled++;
   }
+  await announceReplays(d, p);
   return settled;
+}
+
+/** The result, the real score and who was paid, once the money has gone out. */
+async function announceReplays(d: DemoDeps, p: ReturnType<typeof providers>) {
+  const paid = await d.db
+    .select()
+    .from(markets)
+    .where(and(sql`(${markets.subject}->>'replay')::boolean = true`, isNotNull(markets.evidence), isNotNull(markets.paidOutAt), isNull(markets.announcedAt)));
+  for (const m of paid) {
+    const outcome = (m.evidence as { outcome: "yes" | "no" }).outcome;
+    const f = await p.espn.getFixture((m.subject as MatchSubject).fixture.providerIds.espn!);
+    const score = f?.score90 ? `${f.home.name} ${f.score90.home}-${f.score90.away} ${f.away.name}` : outcome.toUpperCase();
+    await postAgentMessage(d.db, d.hub, m.circleId!, persona.replayResult(score, outcome, await winnersOf(d.db, m.id, outcome)), d.now());
+    await d.db.update(markets).set({ announcedAt: d.now() }).where(eq(markets.id, m.id));
+  }
 }

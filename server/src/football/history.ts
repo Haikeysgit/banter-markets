@@ -4,7 +4,7 @@
 // settlement rules that pay markets (resolver/rules.ts) decide each past match, so a claim is
 // judged one way, whether it settles a bet or prices one.
 import type { PlayerRates } from "../pricing/player.js";
-import { settle, type MarketSpec, type Outcome, type PlayerStatName } from "../resolver/rules.js";
+import { isAbsent, settle, type MarketSpec, type Outcome, type PlayerStatName } from "../resolver/rules.js";
 import { matchPlayer } from "./names.js";
 import type { Fixture, MatchStats, PlayerStat } from "./types.js";
 
@@ -21,7 +21,7 @@ export type RecentSource = {
 };
 
 /** Claims a final score decides on its own; everything else needs the match's stats. */
-const SCORE_ONLY = new Set<MarketSpec["kind"]>(["team_win", "draw", "scoreline", "total_goals", "both_teams_score", "clean_sheet"]);
+const SCORE_ONLY = new Set<MarketSpec["kind"]>(["team_win", "win_by", "draw", "scoreline", "total_goals", "both_teams_score", "clean_sheet"]);
 const NO_STATS: MatchStats = { players: [], teams: [], events: [] };
 
 const otherSide = (g: Fixture, k: string) => (g.home.key === k ? g.away.key : g.home.key);
@@ -34,6 +34,7 @@ function asSeenBy(spec: MarketSpec, team: string, upcoming: Fixture, g: Fixture)
   const swap = (k: string) => (k === team ? k : k === otherSide(upcoming, team) ? otherSide(g, team) : k);
   switch (spec.kind) {
     case "team_win":
+    case "win_by":
     case "clean_sheet":
       return { ...spec, teamKey: swap(spec.teamKey) };
     case "team_stat":
@@ -69,7 +70,7 @@ export function recentOutcomes(src: RecentSource, opts: { timeoutMs?: number; ga
 
   async function run(spec: MarketSpec, f: Fixture): Promise<("yes" | "no")[]> {
     const teams =
-      spec.kind === "player_stat" || spec.kind === "player_starts" || spec.kind === "first_scorer"
+      spec.kind === "player_stat" || spec.kind === "player_starts" || spec.kind === "player_plays" || spec.kind === "first_scorer"
         ? [spec.player.teamKey]
         : [f.home.key, f.away.key];
     const seen = new Set<string>();
@@ -85,6 +86,8 @@ export function recentOutcomes(src: RecentSource, opts: { timeoutMs?: number; ga
         else {
           const data = SCORE_ONLY.has(spec.kind) ? NO_STATS : await src.getMatchStats(g.providerIds.espn);
           o = settle(asSeenBy(spec, team, f, g), g, data);
+          // Left out of the squad that day: for a price, that's a match they didn't start or play.
+          if (o === "unknown" && isAbsent(spec, data)) o = "no";
         }
         if (o === "yes" || o === "no") out.push(o);
       }

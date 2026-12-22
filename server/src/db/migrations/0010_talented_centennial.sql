@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "wallet_pending" boolean DEFAULT false NOT NULL;

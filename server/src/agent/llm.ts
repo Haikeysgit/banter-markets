@@ -8,7 +8,7 @@ import { ClaimSchema, type ParseCtx, type ParseResult, type ParsedClaim } from "
 export type LlmProviderConfig = { name: "groq" | "gemini"; apiKey: string; model: string };
 
 const Answer = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("claim"), claim: ClaimSchema, edit: z.boolean().optional() }),
+  z.object({ type: z.literal("claim"), claim: ClaimSchema, edit: z.boolean().optional(), lost: z.string().max(200).optional() }),
   z.object({ type: z.literal("clarify"), message: z.string().min(1).max(300) }),
   z.object({ type: z.literal("refuse"), message: z.string().min(1).max(300) }),
   z.object({ type: z.literal("none") }),
@@ -20,11 +20,11 @@ Read ONE chat message and reply with JSON only.
 If the message is a claim that football match data can settle, reply
 {"type":"claim","claim":{...},"edit":false}
 Claim fields (leave out anything not said):
-- kind: one of team_win, draw, scoreline, total_goals, both_teams_score, clean_sheet, team_stat, half_time, player_stat, player_starts, first_scorer, goal_before, season
+- kind: one of team_win, draw, scoreline, total_goals, both_teams_score, clean_sheet, team_stat, half_time, player_stat, player_starts, player_plays, win_by, unbeaten, first_scorer, goal_before, season
 - player: player name as written ("Saka")
 - team: the team the claim is about ("Man City"); for player claims, the player's team only if the message says it
 - opponent: the other team, if named
-- stat: for player_stat one of goals, assists, booked, yellow, red, own_goals, shots, shots_on_target, fouls, fouls_won, offsides, saves, minutes; for team_stat one of corners, shots, shots_on_target, fouls, offsides, yellow, red, saves, possession, tackles, passes
+- stat: for player_stat one of goals, assists, booked, yellow, red, own_goals, shots, shots_on_target, fouls, fouls_won, offsides, saves, minutes; for team_stat one of goals, corners, shots, shots_on_target, fouls, offsides, yellow, red, saves, possession, tackles, passes
 - op: "gte" (at least), "eq" (exactly) or "lte" (at most); n: whole number
 - teamGoals, opponentGoals: for scoreline, goals of team and opponent ("Arsenal win 2-1" is 2 and 1)
 - matchTotal: true when a team_stat counts both teams together ("10+ corners in the match")
@@ -40,12 +40,19 @@ Rules: a number with no "exactly" means at least that many ("Saka scores 2", "5 
 "beat", "smash", "thrash", "destroy", "win" are team_win; "goalless" is total_goals eq 0;
 a keeper "keeps a clean sheet" is clean_sheet with player set to the keeper;
 "to score" alone is goals gte 1; "booked"/"carded"/"collect yellow" is stat booked gte 1; "keep a clean sheet" is clean_sheet;
-"benched", "dropped", "on the bench", "won't start" are player_starts;
+"benched", "dropped", "on the bench", "won't start" are player_starts (in the starting eleven);
+"plays", "features", "comes on", "gets minutes", "misses the game", "is out" are player_plays (starts OR comes on): playing and starting are different claims;
+"win by 3", "win by two goals or more" are win_by with n; "Arsenal score 3" (the team) is team_stat goals gte 3;
+"won't lose", "at least a draw", "avoid defeat" are unbeaten with that team;
 "both teams to score"/"BTTS"/"GG" is both_teams_score; "win" with no opponent is team_win without opponent;
 season is for the whole season, never one match: "Arsenal will win the league", "PSG win the Champions League", "Chelsea finish top four", "United go down", "Arsenal finish above Spurs";
 winning a competition or a title is always season, not team_win;
 Pidgin: "go" means will ("Saka go score"), "dey" can mean is, "no go" means will not.
 A claim that something will NOT happen ("Saka no go score") is the same market: give the positive claim.
+
+Keep the exact meaning. If the fields can't say everything the message says (a header, from outside the box, two things
+together, a time window), give the closest claim and add "lost": a few plain words for what is left out, like
+"whether it's a header". Leave "lost" out when nothing is lost. A NOT is never lost.
 
 If the message edits the current claim given below ("make it 2+", "Chelsea, not Arsenal", "second half"),
 reply with the whole updated claim and "edit":true.
@@ -53,6 +60,19 @@ If it is a football claim but the match or player is unclear, reply {"type":"cla
 If it is an opinion or something match data can't settle ("Saka is the best", "Arsenal are the biggest club"), reply
 {"type":"refuse","message":"<one short playful line suggesting a claim the data can settle>"}.
 Otherwise (chat, questions, jokes) reply {"type":"none"}.`;
+
+const Judgement = z.object({ meaning: z.enum(["same", "opposite", "different"]), missing: z.string().max(200).optional() });
+
+export const JUDGE_PROMPT = `A friend made a football claim ("said"). A market was made from it ("question", with its "rule").
+Decide if the market settles exactly the friend's claim. Reply with JSON only: {"meaning":"...","missing":"..."}.
+- "same": whenever the friend turns out right the market is YES, and whenever they're wrong it is NO.
+- "opposite": whenever the friend is right the market is NO ("Saka won't score" with "Will Saka score?").
+- "different": some result would make the friend right but the market wrong for them, or the other way round.
+Try to imagine such a result before you answer. Playing and starting differ (a substitute plays without starting).
+"Won't win" allows a draw, so it is the opposite of "Will they win?". "Won't lose" is the opposite of "Will the other team win?".
+Ignore: which upcoming match it is (their next one is right when none was named), 90 minutes against extra time,
+void rules, spelling, nicknames, opinions about how likely it is, and pidgin wording. A bare number means at least that many.
+"missing": only for "different", a few plain words for what the market leaves out or changes, like "whether it's a header".`;
 
 /** Keep only set fields: LLMs often send nulls for fields they don't use. */
 function dropEmpty(v: unknown): unknown {
@@ -110,7 +130,7 @@ export class LlmChain {
       if (!this.ready(p)) continue;
       let raw: string | undefined;
       try {
-        raw = await this.ask(p, user);
+        raw = await this.ask(p, SYSTEM_PROMPT, user);
       } catch {
         continue; // network trouble: try the next provider
       }
@@ -128,7 +148,7 @@ export class LlmChain {
         // A day is only kept if the message names one; models like to fill in "today" on their own.
         const claim = { ...ans.claim };
         if (claim.when && !SAYS_A_DAY.test(text)) delete claim.when;
-        return { claim, ...(ans.edit ? { edit: true } : {}) } as ParseResult;
+        return { claim, ...(ans.edit ? { edit: true } : {}), ...(ans.lost ? { lost: ans.lost } : {}) } as ParseResult;
       }
       if (ans.type === "clarify") return { clarify: ans.message };
       if (ans.type === "refuse") return { refuse: ans.message };
@@ -137,9 +157,28 @@ export class LlmChain {
     return undefined;
   }
 
+  /**
+   * Does the finished market question mean what the friend said? A second opinion on every new
+   * claim, asked of a different model first, so a claim no market fits is caught whatever it is.
+   * Undefined when no model could answer.
+   */
+  async judge(said: string, question: string, rule: string): Promise<{ meaning: "same" | "opposite" | "different"; missing?: string } | undefined> {
+    for (const p of [...this.providers.slice(1), ...this.providers.slice(0, 1)]) {
+      if (!this.ready(p)) continue;
+      try {
+        const raw = await this.ask(p, JUDGE_PROMPT, JSON.stringify({ said, question, rule }), 8_000);
+        const a = raw === undefined ? undefined : Judgement.safeParse(dropEmpty(JSON.parse(raw)));
+        if (a?.success) return a.data;
+      } catch {
+        continue;
+      }
+    }
+    return undefined;
+  }
+
   /** The model's text, or undefined after a refusal by the API (quota pauses the provider). */
-  private async ask(p: LlmProviderConfig, user: string): Promise<string | undefined> {
-    const signal = AbortSignal.timeout(15_000);
+  private async ask(p: LlmProviderConfig, system: string, user: string, timeoutMs = 15_000): Promise<string | undefined> {
+    const signal = AbortSignal.timeout(timeoutMs);
     const res =
       p.name === "groq"
         ? await this.fetchFn("https://api.groq.com/openai/v1/chat/completions", {
@@ -151,7 +190,7 @@ export class LlmChain {
               temperature: 0,
               response_format: { type: "json_object" },
               messages: [
-                { role: "system", content: SYSTEM_PROMPT },
+                { role: "system", content: system },
                 { role: "user", content: user },
               ],
             }),
@@ -161,7 +200,7 @@ export class LlmChain {
             signal,
             headers: { "x-goog-api-key": p.apiKey, "content-type": "application/json" },
             body: JSON.stringify({
-              systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+              systemInstruction: { parts: [{ text: system }] },
               contents: [{ role: "user", parts: [{ text: user }] }],
               generationConfig: { temperature: 0, responseMimeType: "application/json" },
             }),

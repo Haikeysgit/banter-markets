@@ -1,6 +1,6 @@
 import { StrKey } from "@stellar/stellar-sdk";
 import { randomBytes } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildApp } from "../src/app.js";
 import { ContractCallError } from "../src/chain/errors.js";
@@ -26,10 +26,11 @@ afterEach(async () => {
 async function harness() {
   const { db, close } = await createDb({ memory: true });
   const clock = { now: new Date("2026-12-21T12:00:00Z") };
-  const state = { creates: 0, submits: 0, balance: 1_000n * USD, slip: false, shares: 0n, transfers: [] as { from: string; to: string; amount: bigint }[], transferSubmits: 0 };
+  const state = { opening: undefined as Promise<void> | undefined, slow: undefined as Promise<void> | undefined, fails: false, creates: 0, submits: 0, balance: 1_000n * USD, slip: false, shares: 0n, transfers: [] as { from: string; to: string; amount: bigint }[], transferSubmits: 0 };
   const chain: MarketsChain = {
     async createMarket() {
       state.creates++;
+      await state.opening;
       await new Promise((r) => setTimeout(r, 30)); // a real create takes seconds
       return `create${state.creates}`;
     },
@@ -42,8 +43,13 @@ async function harness() {
     async prepareBuy() {
       return { authEntries: ["AAAA"], invocation: "BBBB", expirationLedger: 1060 };
     },
-    async submitBuy(signedAuth) {
+    async submitBuy(signedAuth, _inv, _caller, onSent) {
       state.submits++;
+      if (state.slow) {
+        onSent?.("accepted");
+        await state.slow;
+        if (state.fails) throw new Error("tx accepted failed on-chain");
+      }
       if (state.slip) throw new ContractCallError("HostError: Error(Contract, #10)");
       return { hash: `bet${state.submits}-${signedAuth[0]}`, shares: state.shares };
     },
@@ -87,6 +93,55 @@ async function harness() {
 
 const DEST = "GBE3MF3N3HYENPEAEBRYK3DXUQUAV6WIMSW6EQZNQWVZ64W6GV6U435D";
 const post = (hh: Harness, url: string, cookie: string, payload?: object) => hh.app.inject({ method: "POST", url, headers: { cookie }, payload });
+
+describe("nobody waits longer than they have to", () => {
+  const bet = async (hh: Harness) => {
+    await post(hh, `/api/markets/${hh.draft.id}/create`, hh.tunde.cookie);
+    const p = (await post(hh, "/api/bets/prepare", hh.tunde.cookie, { marketId: hh.draft.id, side: "yes", amount: String(10n * USD) })).json();
+    return (await post(hh, "/api/bets/submit", hh.tunde.cookie, { marketId: hh.draft.id, signedAuth: ["S1"], invocation: p.invocation })).json();
+  };
+  const get = (hh: Harness, url: string, cookie = hh.tunde.cookie) => hh.app.inject({ method: "GET", url, headers: { cookie } });
+
+  it("a_bet_is_answered_when_accepted_and_locked_when_it_confirms", async () => {
+    h = await harness();
+    let land!: () => void;
+    h.state.slow = new Promise((r) => (land = r));
+    h.state.shares = 19n * USD;
+    const first = await bet(h);
+    expect(first).toMatchObject({ hash: "accepted", shares: null }); // no payout is claimed yet
+    const wait = get(h, `/api/bets/${first.id}`);
+    land();
+    expect((await wait).json()).toMatchObject({ shares: String(19n * USD) });
+    const other = await register(h.app, "other", addr());
+    expect((await get(h, `/api/bets/${first.id}`, other.cookie)).statusCode).toBe(404); // only the bettor
+  });
+
+  it("a_bet_that_fails_after_being_accepted_says_so_and_frees_the_limit", async () => {
+    h = await harness();
+    let land!: () => void;
+    h.state.slow = new Promise((r) => (land = r));
+    h.state.fails = true;
+    const first = await bet(h);
+    const wait = get(h, `/api/bets/${first.id}`);
+    land();
+    const res = await wait;
+    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    expect(res.json().error).toMatch(/Nothing was charged/);
+    expect((await get(h, "/api/me")).json().leftToday).toBe(String(1_000n * USD));
+  });
+
+  it("the_app_keeps_working_while_a_market_opens", async () => {
+    // The database used to be locked for the whole on-chain wait.
+    h = await harness();
+    let open!: () => void;
+    h.state.opening = new Promise((r) => (open = r));
+    const opening = post(h, `/api/markets/${h.draft.id}/create`, h.tunde.cookie);
+    await vi.waitFor(() => expect(h!.state.creates).toBe(1));
+    expect((await get(h, "/api/me")).statusCode).toBe(200); // hangs here if the database is held
+    open();
+    expect((await opening).json().status).toBe("open");
+  });
+});
 
 describe("markets", () => {
   it("two_parallel_creates_make_one_market", async () => {
@@ -336,7 +391,7 @@ describe("markets", () => {
     const [a, b] = await Promise.all([post(h, "/api/bets/submit", h.tunde.cookie, body), post(h, "/api/bets/submit", h.tunde.cookie, body)]);
     expect(a.json()).toEqual(b.json());
     expect(h.state.submits).toBe(1);
-    expect(a.json()).toEqual({ hash: "bet1-same", shares: String(19n * USD) });
+    expect(a.json()).toMatchObject({ hash: "bet1-same", shares: String(19n * USD) });
   });
 
   it("slippage_returns_409_with_new_quote", async () => {

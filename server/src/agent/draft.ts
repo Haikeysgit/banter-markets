@@ -170,7 +170,14 @@ function buildSpec(claim: ParsedClaim, f: Fixture, teamKey: string | undefined, 
       if (!(PLAYER_STATS as readonly string[]).includes(stat)) return { refuse: `"${stat}" isn't a player stat I can settle.` };
       return { kind: "player_stat", player: player!, stat: stat as PlayerStatName, op, n: claim.n ?? 1 };
     }
+    case "unbeaten":
+      // Not losing is exactly the other team not winning: the NO side of their win market.
+      return { kind: "team_win", teamKey: teamKey === f.home.key ? f.away.key : f.home.key };
+    case "win_by":
+      if (!claim.n) return { refuse: "Win by how many goals?" };
+      return { kind: "win_by", teamKey: teamKey!, n: claim.n };
     case "player_starts":
+    case "player_plays":
     case "first_scorer":
       return { kind: claim.kind, player: player! };
   }
@@ -185,6 +192,8 @@ function describe(spec: MarketSpec, f: Fixture): { question: string; rule: strin
   switch (spec.kind) {
     case "team_win":
       return { question: `Will ${name(spec.teamKey)} beat ${other(spec.teamKey)}?`, rule: `YES if ${name(spec.teamKey)} beat ${other(spec.teamKey)} ${ninety}. A draw is NO.` };
+    case "win_by":
+      return { question: `Will ${name(spec.teamKey)} beat ${other(spec.teamKey)} by ${spec.n}+ goals?`, rule: `YES if ${name(spec.teamKey)} win by at least ${spec.n} ${label("goals", spec.n)} ${ninety}.` };
     case "draw":
       return { question: `Will ${match} end in a draw?`, rule: `YES if the score is level after 90 minutes plus stoppage.` };
     case "scoreline":
@@ -207,6 +216,8 @@ function describe(spec: MarketSpec, f: Fixture): { question: string; rule: strin
       return { question: `Will there be a goal before minute ${spec.minute} in ${match}?`, rule: `YES if either team scores before minute ${spec.minute} of the match clock. Stoppage time counts at minute 45 or 90.` };
     case "player_starts":
       return { question: `Will ${spec.player.name} start against ${other(spec.player.teamKey)}?`, rule: `YES if ${spec.player.name} is in the starting XI. NO if on the bench or not in the squad.` };
+    case "player_plays":
+      return { question: `Will ${spec.player.name} play against ${other(spec.player.teamKey)}?`, rule: `YES if ${spec.player.name} starts or comes on as a substitute. NO if they stay on the bench or aren't in the squad.` };
     case "first_scorer":
       return { question: `Will ${spec.player.name} score the first goal in ${match}?`, rule: `YES if ${spec.player.name} scores the first goal of the match ${ninety}. Own goals are skipped. ${noPlay}` };
     case "player_stat": {
@@ -239,7 +250,7 @@ export async function draftMarket(claim: ParsedClaim, ctx: DraftCtx, deps: Draft
   const extraTeams = upcoming.flatMap((f) => [f.home, f.away]);
 
   // Who the claim is about.
-  const isPlayer = claim.kind === "player_stat" || claim.kind === "player_starts" || claim.kind === "first_scorer";
+  const isPlayer = claim.kind === "player_stat" || claim.kind === "player_starts" || claim.kind === "player_plays" || claim.kind === "first_scorer";
   let player: PlayerRef | undefined;
   let teamKey: string | undefined;
   let opponentKey: string | undefined;

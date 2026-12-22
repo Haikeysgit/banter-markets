@@ -37,6 +37,16 @@ export function scoreProb(g: Goals, spec: MarketSpec, f: Fixture): number | unde
       const h = isHome(spec.teamKey);
       return h === undefined ? undefined : sum(g, (i, j) => (h ? i > j : j > i));
     }
+    case "win_by": {
+      const h = isHome(spec.teamKey);
+      return h === undefined ? undefined : sum(g, (i, j) => (h ? i - j : j - i) >= spec.n);
+    }
+    case "team_stat": {
+      if (spec.stat !== "goals") return undefined;
+      if (spec.teamKey === "both") return sum(g, (i, j) => cmp(i + j, spec.op, spec.n));
+      const h = isHome(spec.teamKey);
+      return h === undefined ? undefined : sum(g, (i, j) => cmp(h ? i : j, spec.op, spec.n));
+    }
     case "draw":
       return sum(g, (i, j) => i === j);
     case "scoreline":

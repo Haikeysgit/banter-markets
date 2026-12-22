@@ -59,8 +59,13 @@ export class FakeChain implements MarketsChain {
 
   /** What the app's Chain needs: wallets and the faucet. */
   accounts(): Chain {
+    const address = (s: SignerInput) => StrKey.encodeContract(createHash("sha256").update(s.publicKey).digest());
     return {
-      createWallet: async (s: SignerInput) => StrKey.encodeContract(createHash("sha256").update(s.publicKey).digest()),
+      planWallet: address,
+      createWallet: async (s: SignerInput) => {
+        await new Promise((r) => setTimeout(r, 600)); // as the real chain does, sign-up doesn't wait for this
+        return address(s);
+      },
       mintTestUsd: async (to, amount) => {
         this.balances.set(to, (this.balances.get(to) ?? 0n) + amount);
         return this.nextHash();
@@ -115,7 +120,7 @@ export class FakeChain implements MarketsChain {
     return { authEntries: [entryFor(b.buyer, call(E2E_MARKETS, "buy", args, [transfer]))], invocation: fn.toXDR("base64"), expirationLedger: 1_000_000 };
   }
 
-  async submitBuy(signedAuth: string[], invocation: string) {
+  async submitBuy(signedAuth: string[], invocation: string, _caller?: unknown, onSent?: (hash: string) => void) {
     assertSigned(signedAuth);
     const fn = xdr.HostFunction.fromXDR(invocation, "base64");
     if (fn.type !== "hostFunctionTypeInvokeContract") throw new Error("fake chain: not a call");
@@ -129,6 +134,10 @@ export class FakeChain implements MarketsChain {
     this.pools.set(Buffer.from(id).toString("hex"), next);
     this.balances.set(buyer, bal - amount);
     const hash = this.nextHash();
+    if (onSent) {
+      onSent(hash); // accepted now, confirmed a little later
+      await new Promise((r) => setTimeout(r, 400));
+    }
     await this.index(id, buyer, side, amount, shares, hash);
     return { hash, shares };
   }

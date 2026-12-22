@@ -1,7 +1,7 @@
 import { Address, Keypair, Operation, nativeToScVal, xdr } from "@stellar/stellar-sdk";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { SponsorGuard, checkAllowlist, pollUntilIncluded } from "../src/chain/sponsor.js";
+import { SponsorGuard, checkAllowlist } from "../src/chain/sponsor.js";
 
 const MARKETS = "CCNCYR3HAXGBDKMGRXKHDKE3IJQS2XITRZWVK6LH3CADPWSZ42SDFL56";
 const OTHER = "CCA6GQSMZNUBBYQL2VQBKRV4NUG7XYDE3K4JZZFERPYO2W6AEHFQRTPC";
@@ -68,26 +68,5 @@ describe("sponsor guard", () => {
     for (let i = 0; i < 600; i++) expect(g.take({ system: true })).toBe(true);
     expect(g.take({ system: true })).toBe(false);
     expect(g.take({ userId: "real", ip: "1.2.3.4" })).toBe(true); // users are not starved
-  });
-});
-
-describe("poll", () => {
-  it("sponsor_poll_times_out_after_60s", async () => {
-    vi.useFakeTimers();
-    const rpc = { getTransaction: vi.fn(async () => ({ status: "NOT_FOUND" })) };
-    const p = pollUntilIncluded("abc", { rpc: rpc as any });
-    const caught = p.catch((e: Error) => e);
-    await vi.advanceTimersByTimeAsync(61_000);
-    const err = await caught;
-    expect(String(err)).toMatch(/not included after 60 s/);
-    expect(rpc.getTransaction.mock.calls.length).toBeGreaterThan(10);
-    vi.useRealTimers();
-  });
-
-  it("poll_returns_on_success_and_throws_on_failure", async () => {
-    const ok = { getTransaction: vi.fn(async () => ({ status: "SUCCESS", ledger: 7 })) };
-    await expect(pollUntilIncluded("h", { rpc: ok as any, intervalMs: 1 })).resolves.toMatchObject({ status: "SUCCESS" });
-    const bad = { getTransaction: vi.fn(async () => ({ status: "FAILED" })) };
-    await expect(pollUntilIncluded("h", { rpc: bad as any, intervalMs: 1 })).rejects.toThrow(/failed on-chain/);
   });
 });

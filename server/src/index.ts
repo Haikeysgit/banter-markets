@@ -1,5 +1,6 @@
 // Server entry: config, database (migrations on boot), chain wiring, HTTP.
 import { Address, Keypair, nativeToScVal } from "@stellar/stellar-sdk";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,11 +11,13 @@ import { server as rpc } from "./chain/network.js";
 import { Hub } from "./stream/hub.js";
 import { call } from "./chain/invoke.js";
 import * as onchain from "./chain/markets.js";
-import { simulateRead } from "./chain/network.js";
-import { ACCOUNT_WASM_HASH, deployWallet, walletSigner } from "./chain/smartAccount.js";
+import { LanePool } from "./chain/lanes.js";
+import { friendbot, laneFor, simulateRead } from "./chain/network.js";
+import type { MarketsChain } from "./markets/service.js";
+import { ACCOUNT_WASM_HASH, deployWallet, walletAddress, walletSigner } from "./chain/smartAccount.js";
 import { SponsorGuard } from "./chain/sponsor.js";
 import { scValToNative } from "@stellar/stellar-sdk";
-import { invokeAs } from "./chain/invoke.js";
+import { sendAs } from "./chain/invoke.js";
 import { loadOrCreateKeys, type Role } from "./chain/keys.js";
 import { HttpError } from "./accounts/service.js";
 import { loadConfig } from "./config.js";
@@ -22,13 +25,14 @@ import { createDb } from "./db/client.js";
 import { EspnProvider } from "./football/espn.js";
 import { livePrice } from "./pricing/sources.js";
 import { EspnSeason } from "./season/espnSeason.js";
+import { rememberPhotos } from "./football/art.js";
 import { FplProvider } from "./football/fpl.js";
 import { RateLimiter, liveFetch } from "./football/http.js";
 import { WATCH_EVERY_MS, watchFixtures } from "./resolver/fixtureWatch.js";
 import { Resolver, type ResolverDeps } from "./resolver/worker.js";
 import { BanterAI } from "./agent/behaviors.js";
 import { FxWorker } from "./fx/worker.js";
-import { runMatchday } from "./markets/matchday.js";
+import { runFeatured, runMatchday, type MatchdayDeps } from "./markets/matchday.js";
 import { DemoBettors } from "./demo/bettors.js";
 import { settleDueReplays } from "./demo/replay.js";
 import { prepareDemo, type DemoDeps } from "./demo/seed.js";
@@ -53,6 +57,32 @@ const ctx: onchain.ChainCtx = {
   sponsor: keys.sponsor,
   allow: { markets: deployment.markets, accountWasmHash: ACCOUNT_WASM_HASH, token: deployment.usdc },
   guard: new SponsorGuard(),
+  pool: new LanePool([laneFor(keys.sponsor)]),
+};
+// Extra accounts to pay for bets, so several people can bet in the same few seconds. They are
+// derived from the sponsor's key, hold only free test XLM, and join as friendbot funds them.
+for (let i = 0; i < 8; i++) {
+  const key = Keypair.fromRawEd25519Seed(createHash("sha256").update(`${keys.sponsor.secret()}:payer:${i}`).digest());
+  void friendbot(key.publicKey())
+    .then(() => ctx.pool!.add(laneFor(key)))
+    .catch((e) => console.error(`bet payer ${i} isn't available; the others carry on`, e));
+}
+const mint = async (to: string, amount: bigint, urgent = false) =>
+  (await sendAs(ctx.pool!, keys.issuer, call(deployment.usdc, "mint", [new Address(to).toScVal(), nativeToScVal(amount, { type: "i128" })]), { urgent })).hash;
+const indexer = new Indexer({
+  db,
+  hub,
+  rpc,
+  contractId: deployment.markets,
+  // First boot reads from a day back; afterwards the stored cursor takes over.
+  startLedger: Number(process.env.INDEXER_START_LEDGER) || (await rpc.getLatestLedger()).sequence - 17_280,
+  log: (m, e) => console.error(m, e),
+});
+/** Send a bet, and have its market card updated the moment it lands. */
+const submitBuy: MarketsChain["submitBuy"] = async (auth, inv, caller, onSent) => {
+  const res = await onchain.submitBuy(ctx, auth, inv, caller, onSent);
+  indexer.kick();
+  return res;
 };
 // Football data, shared by BanterAI and the resolver. These are free, unofficial APIs: one gentle
 // rate limit per source for everything we ask it, with answers kept on disk across restarts.
@@ -68,13 +98,17 @@ let directory: PlayerCandidate[] | undefined;
 let building: Promise<PlayerCandidate[]> | undefined;
 const rebuildDirectory = (): Promise<PlayerCandidate[]> =>
   (building = buildPlayerDirectory(fpl, espn, new Date())
-    .then((d) => (directory = d))
+    .then(async (d) => {
+      rememberPhotos(await fpl.squads());
+      return (directory = d);
+    })
     .catch((e) => {
       console.error("player directory build failed; trying again in 15 minutes", e);
       setTimeout(() => void rebuildDirectory(), RETRY_MS);
       return directory ?? [];
     }));
 void rebuildDirectory();
+void fpl.squads().then(rememberPhotos).catch(() => {});
 setInterval(() => void rebuildDirectory(), 6 * 3_600_000);
 const players = async () => directory ?? (await building!);
 
@@ -114,12 +148,12 @@ const demo: DemoDeps = {
     quote: odds.quote,
     priceBps: odds.priceBps,
     prepareBuy: (p) => onchain.prepareBuy(ctx, p),
-    submitBuy: (auth, inv, caller) => onchain.submitBuy(ctx, auth, inv, caller),
+    submitBuy,
     balanceOf: async () => 0n,
   },
   accounts: {
-    createWallet: async (signer) => (await deployWallet(keys.sponsor, walletSigner(signer))).address,
-    mintTestUsd: async (to, amount) => (await invokeAs(keys.issuer, deployment.usdc, "mint", [new Address(to).toScVal(), nativeToScVal(amount, { type: "i128" })])).hash,
+    createWallet: async (signer) => (await deployWallet(keys.sponsor, walletSigner(signer), (op) => sendAs(ctx.pool!, keys.sponsor, op))).address,
+    mintTestUsd: (to, amount) => mint(to, amount),
   },
   resolver: {
     resolve: (id, outcome, hash) => onchain.resolveOnChain(ctx, id, outcome, hash),
@@ -148,25 +182,25 @@ const app = buildApp({
   agent: banterAI,
   contracts: { markets: deployment.markets, token: deployment.usdc },
   markets: {
-    createMarket: (m) => onchain.createMarketOnChain(ctx, m),
+    createMarket: (m, urgent) => onchain.createMarketOnChain(ctx, m, urgent),
     quote: (id, side, amount) => onchain.quote(ctx, id, side, amount),
     priceBps: (id) => onchain.priceBps(ctx, id),
     prepareBuy: (p) => onchain.prepareBuy(ctx, p),
-    submitBuy: (auth, inv, caller) => onchain.submitBuy(ctx, auth, inv, caller),
+    submitBuy,
     prepareTransfer: (t) => onchain.prepareTransfer({ ...ctx, token: deployment.usdc }, t),
     submitTransfer: (auth, inv, caller) => onchain.submitTransfer(ctx, auth, inv, caller),
     balanceOf: async (address) => BigInt(scValToNative(await simulateRead(keys.sponsor.publicKey(), call(deployment.usdc, "balance", [new Address(address).toScVal()])))),
   },
   chain: {
-    async createWallet(signer, caller) {
+    planWallet(signer, caller) {
       // Wallet creation is sponsored, so it shares the sponsor's per-IP budget.
       if (!ctx.guard.take({ ip: caller?.ip ?? "unknown" })) throw new HttpError(429, "Too many new wallets from here. Try again in an hour.");
-      return (await deployWallet(keys.sponsor, walletSigner(signer))).address;
+      return walletAddress(keys.sponsor.publicKey(), walletSigner(signer));
     },
+    createWallet: async (signer) => (await deployWallet(keys.sponsor, walletSigner(signer), (op) => sendAs(ctx.pool!, keys.sponsor, op, { urgent: true }))).address,
     async mintTestUsd(to, amount) {
       try {
-        const sent = await invokeAs(keys.issuer, deployment.usdc, "mint", [new Address(to).toScVal(), nativeToScVal(amount, { type: "i128" })]);
-        return sent.hash;
+        return await mint(to, amount, true);
       } catch (e) {
         // Users see a friendly message; operators need the real cause.
         console.error("faucet mint failed:", e);
@@ -177,17 +211,14 @@ const app = buildApp({
 });
 await app.listen({ port: config.port, host: "0.0.0.0" });
 
-// First boot reads from a day back; afterwards the stored cursor takes over.
-const startLedger = Number(process.env.INDEXER_START_LEDGER) || (await rpc.getLatestLedger()).sequence - 17_280;
-new Indexer({ db, hub, rpc, contractId: deployment.markets, startLedger, log: (m, e) => console.error(m, e) }).start();
+indexer.start();
 
 // Naira estimate from the street rate, every 30 minutes.
 new FxWorker({ db, hub, now: () => new Date() }).start();
 
 // Matchday: public markets for the next 36 hours of Premier League and Champions League. Runs at
 // start and hourly; each run only opens what's missing.
-const matchday = () =>
-  runMatchday({
+const matchdayDeps: MatchdayDeps = {
     db,
     hub,
     chain: { createMarket: (m) => onchain.createMarketOnChain(ctx, m) },
@@ -197,12 +228,17 @@ const matchday = () =>
       return squad.sort((a, b) => b.seasonGoals - a.seasonGoals)[0]?.name;
     },
     now: () => new Date(),
-  }).catch((e) => console.error("matchday failed", e));
-setTimeout(() => void matchday(), 60_000); // after the player list's first build
+};
+const matchday = async () => {
+  await runMatchday(matchdayDeps).catch((e) => console.error("matchday failed", e));
+  // Then fill the gaps, so the board always has one market of each kind.
+  await runFeatured(matchdayDeps).catch((e) => console.error("featured markets failed", e));
+};
+setTimeout(() => void matchday(), 30_000); // after the player list's first build
 setInterval(() => void matchday(), 3_600_000);
 
 // BanterAI's nudges and result announcements.
-setInterval(() => void banterAI.tick().catch((e) => console.error("BanterAI pass failed", e)), 60_000);
+setInterval(() => void banterAI.tick().catch((e) => console.error("BanterAI pass failed", e)), 10_000);
 
 // Settle closed markets and pay out (every minute), and watch open markets' kickoffs (every 10).
 const resolverDeps: ResolverDeps = {

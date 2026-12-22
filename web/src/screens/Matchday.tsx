@@ -13,10 +13,10 @@ export function Matchday() {
   const md = useMatchday();
   const [f, setF] = useState<(typeof FILTERS)[number]>("All");
   const [bet, setBet] = useState<{ market: Card; side: "yes" | "no" } | null>(null);
-  const list = (md.data ?? []).filter((m) => (f === "Settled" ? settled(m) : !settled(m) && (f === "All" || m.match?.league === f)));
+  const list = (md.data ?? []).filter((m) => (f === "Settled" ? settled(m) : !settled(m) && (f === "All" || (m.match ?? m.season)?.league === f)));
   const groups = new Map<string, Card[]>();
   for (const m of list) {
-    const k = m.match ? `${m.match.home} v ${m.match.away} · ${m.match.league}` : "Other";
+    const k = m.match ? `${m.match.home} v ${m.match.away} · ${m.match.league}` : m.season ? `Season-long · ${m.season.league} ${m.season.label}` : "Other";
     groups.set(k, [...(groups.get(k) ?? []), m]);
   }
   return (

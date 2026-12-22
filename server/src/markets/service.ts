@@ -10,6 +10,8 @@ import { isMember } from "../circles/service.js";
 import type { Db } from "../db/client.js";
 import { agentState, betSubmissions, bets, faucetGrants, markets, payouts, users, withdrawals } from "../db/schema.js";
 import { RISKY_BET } from "../agent/persona.js";
+import { artFor } from "../football/art.js";
+import type { MarketSubject } from "../resolver/rules.js";
 import { leagueFor } from "../football/leagues.js";
 import { teamName } from "../football/names.js";
 import type { Hub } from "../stream/hub.js";
@@ -18,11 +20,11 @@ export type Side = "yes" | "no";
 
 /** What the chain must do for this service. The real one wraps chain/markets.ts. */
 export type MarketsChain = {
-  createMarket(m: { onchainId: Buffer; closeTs: number; liquidity: bigint; p0Bps: number; metaHash: Buffer }): Promise<string>;
+  createMarket(m: { onchainId: Buffer; closeTs: number; liquidity: bigint; p0Bps: number; metaHash: Buffer }, urgent?: boolean): Promise<string>;
   quote(onchainId: Buffer, side: Side, amount: bigint): Promise<bigint>;
   priceBps(onchainId: Buffer): Promise<{ yes: number; no: number }>;
   prepareBuy(p: { buyer: string; onchainId: Buffer; side: Side; amount: bigint; minShares: bigint }): Promise<{ authEntries: string[]; invocation: string; expirationLedger: number }>;
-  submitBuy(signedAuth: string[], invocation: string, caller: { userId: string; ip?: string; system?: boolean }): Promise<{ hash: string; shares: bigint }>;
+  submitBuy(signedAuth: string[], invocation: string, caller: { userId: string; ip?: string; system?: boolean }, onSent?: (hash: string) => void): Promise<{ hash: string; shares: bigint }>;
   balanceOf(address: string): Promise<bigint>;
   /** A sponsored test USD transfer for withdrawals, prepared for the user's signature. */
   prepareTransfer?(t: { from: string; to: string; amount: bigint }): Promise<{ authEntries: string[]; invocation: string; expirationLedger: number }>;
@@ -115,23 +117,31 @@ export function view(m: Market) {
  * First caller opens the market on-chain; anyone racing it waits on the row lock and gets the
  * same open market (AC13). A failed chain call rolls back, leaving the draft as it was.
  */
+const opening = new Map<string, Promise<{ m: Market; fresh: boolean }>>();
+
+/**
+ * Two taps on Create share one opening. The database is never held while the chain works: that
+ * used to freeze everyone else for seconds.
+ */
+function openOnce(db: Db, chain: MarketsChain, id: string, now: Date) {
+  const going = opening.get(id);
+  if (going) return going.then(({ m }) => ({ m, fresh: false }));
+  const p = (async () => {
+    const m = await loadMarket(db, id);
+    if (m.status !== "draft") return { m, fresh: false };
+    if (m.closeAt.getTime() <= now.getTime()) throw new HttpError(409, "Kickoff has passed, so this market can't open.");
+    const hash = await chain.createMarket({ onchainId: m.onchainId, closeTs: Math.floor(m.closeAt.getTime() / 1000), liquidity: m.liquidity, p0Bps: m.p0Bps, metaHash: m.metaHash }, true);
+    const [updated] = await db.update(markets).set({ status: "open", createdTx: hash }).where(and(eq(markets.id, id), eq(markets.status, "draft"))).returning();
+    return { m: updated ?? (await loadMarket(db, id)), fresh: true };
+  })().finally(() => opening.delete(id));
+  opening.set(id, p);
+  return p;
+}
+
 export async function openMarket(db: Db, chain: MarketsChain, hub: Hub, user: User, id: string, now: Date) {
   const m0 = await loadMarket(db, id);
   await requireAccess(db, user, m0);
-  const opened = await db.transaction(async (tx) => {
-    const [m] = await tx.select().from(markets).where(eq(markets.id, id)).for("update");
-    if (m.status !== "draft") return { m, fresh: false };
-    if (m.closeAt.getTime() <= now.getTime()) throw new HttpError(409, "Kickoff has passed, so this market can't open.");
-    const hash = await chain.createMarket({
-      onchainId: m.onchainId,
-      closeTs: Math.floor(m.closeAt.getTime() / 1000),
-      liquidity: m.liquidity,
-      p0Bps: m.p0Bps,
-      metaHash: m.metaHash,
-    });
-    const [updated] = await tx.update(markets).set({ status: "open", createdTx: hash }).where(eq(markets.id, id)).returning();
-    return { m: updated, fresh: true };
-  });
+  const opened = await openOnce(db, chain, id, now);
   if (opened.fresh) {
     hub.publish(opened.m.circleId ? `circle:${opened.m.circleId}` : "global", { type: "market", data: view(opened.m) });
   }
@@ -171,6 +181,7 @@ export async function card(db: Db, m: Market, viewerId: string) {
     match: homeKey && awayKey ? { home: teamName(homeKey), away: teamName(awayKey), league: leagueFor(fx?.league ?? "")?.name ?? "" } : undefined,
     // Season-long markets: which competition and season, for the card sub-line.
     season: ss?.league ? { league: leagueFor(ss.league)?.name ?? "", label: ss.label ?? "" } : undefined,
+    art: artFor(m.subject as MarketSubject),
     yesBps: rows.length ? rows[rows.length - 1].yesBpsAfter : m.p0Bps,
     pot: pot.toString(),
     whoIsIn: whoIsIn.map((w) => ({ handle: w.handle, side: w.side, amount: w.amount.toString() })),
@@ -287,9 +298,8 @@ export async function prepareBet(db: Db, chain: MarketsChain, user: User, body: 
   const side = parseSide(body.side);
   const amount = parseAmount(body.amount);
   await checkLimits(db, user, amount, now);
-  const balance = await chain.balanceOf(user.accountAddress);
+  const [balance, quotedShares] = await Promise.all([chain.balanceOf(user.accountAddress), chain.quote(m.onchainId, side, amount)]);
   if (amount > balance) throw new HttpError(400, `You have ${usd(balance)}. Bet that or less.`);
-  const quotedShares = await chain.quote(m.onchainId, side, amount);
   const minShares = (quotedShares * 95n) / 100n; // spec D8: up to 5% drift passes silently
   const prepared = await chain.prepareBuy({ buyer: user.accountAddress, onchainId: m.onchainId, side, amount, minShares });
   await db.insert(betSubmissions).values({
@@ -306,11 +316,25 @@ export async function prepareBet(db: Db, chain: MarketsChain, user: User, body: 
   return { ...prepared, quotedShares: quotedShares.toString(), minShares: minShares.toString(), ...(warning ? { warning } : {}) };
 }
 
+type BetDone = { id: string; hash: string; shares: string };
+/** Bets the network has accepted that haven't confirmed yet. */
+const landing = new Map<string, Promise<BetDone>>();
+
+/** Wait for one of the user's bets to confirm, or fail with the reason. */
+export async function betResult(db: Db, user: User, id: string): Promise<BetDone> {
+  const [s] = /^[0-9a-f-]{36}$/i.test(id) ? await db.select().from(betSubmissions).where(and(eq(betSubmissions.id, id), eq(betSubmissions.userId, user.id))) : [];
+  if (!s) throw new HttpError(404, "No such bet.");
+  const going = landing.get(id);
+  if (going) return going;
+  if (s.status === "done") return { id, hash: s.txHash!, shares: s.shares!.toString() };
+  throw new HttpError(409, "That bet didn't go through. Nothing was charged; try again.");
+}
+
 async function waitForResult(db: Db, authKey: string) {
   for (let i = 0; i < 1400; i++) {
     const [s] = await db.select().from(betSubmissions).where(eq(betSubmissions.authKey, authKey));
     if (!s) break; // the first attempt failed and was released
-    if (s.status === "done") return { hash: s.txHash!, shares: s.shares!.toString() };
+    if (s.status === "done") return { id: s.id, hash: s.txHash!, shares: s.shares!.toString() };
     await new Promise((r) => setTimeout(r, 50));
   }
   throw new HttpError(409, "That bet didn't go through. Try again.");
@@ -358,10 +382,21 @@ export async function submitBet(
   }
   if (!claimed.length) return waitForResult(db, authKey);
 
+  // Answer as soon as the network accepts the bet; it confirms a few seconds later (betResult).
+  let accepted!: (hash: string) => void;
+  const sent = new Promise<{ id: string; hash: string; shares: null }>((r) => (accepted = (hash) => r({ id: prepared.id, hash, shares: null })));
+  const done = land(db, chain, m, prepared, () => chain.submitBuy(signedAuth as string[], invocation, { userId: user.id, ip }, accepted)).finally(() => landing.delete(prepared.id));
+  landing.set(prepared.id, done);
+  done.catch(() => {}); // reported by whoever is waiting
+  return Promise.race([done, sent]);
+}
+
+/** Record a bet's outcome: its locked payout, or that nothing was charged and why. */
+async function land(db: Db, chain: MarketsChain, m: Market, prepared: typeof betSubmissions.$inferSelect, submit: () => Promise<{ hash: string; shares: bigint }>): Promise<BetDone> {
   try {
-    const res = await chain.submitBuy(signedAuth as string[], invocation, { userId: user.id, ip });
+    const res = await submit();
     await db.update(betSubmissions).set({ status: "done", txHash: res.hash, shares: res.shares }).where(eq(betSubmissions.id, prepared.id));
-    return { hash: res.hash, shares: res.shares.toString() };
+    return { id: prepared.id, hash: res.hash, shares: res.shares.toString() };
   } catch (e) {
     // Nothing was charged: release the attempt so it neither counts toward the limit nor blocks a retry.
     await db.update(betSubmissions).set({ status: "prepared", authKey: null }).where(eq(betSubmissions.id, prepared.id));

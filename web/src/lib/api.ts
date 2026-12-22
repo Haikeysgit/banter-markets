@@ -82,6 +82,8 @@ export type MarketCard = {
   match?: { home: string; away: string; league: string };
   /** Season-long markets: "Premier League", "2026-27". */
   season?: { league: string; label: string };
+  /** Pictures: the player for player markets, else the clubs. No url: show the club's letters. */
+  art?: { face?: { name: string; url: string }; badges: { name: string; url?: string }[] };
   yesBps: number;
   pot: string;
   whoIsIn: { handle: string; side: "yes" | "no"; amount: string }[];

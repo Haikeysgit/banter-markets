@@ -11,6 +11,7 @@ import { insertDraft, replaceDraft } from "../markets/service.js";
 import type { ParsedClaim } from "./claim.js";
 import { draftMarket, type ChoiceOption, type DraftDeps, type PendingChoice } from "./draft.js";
 import type { LlmChain } from "./llm.js";
+import { NO_SIDE, closest } from "./persona.js";
 import { parseClaim } from "./parse.js";
 
 export const IDLE_MS = 30 * 60_000;
@@ -19,7 +20,7 @@ export type AgentDeps = { db: Db; draft: DraftDeps; llm?: LlmChain; now: () => D
 export type Speaker = { circleId: string; userId: string; userTz: string; matchday?: boolean };
 
 export type AgentReply =
-  | { type: "draft"; marketId: string; question: string; ruleText: string; p0Bps: number; closeAt: string }
+  | { type: "draft"; marketId: string; question: string; ruleText: string; p0Bps: number; closeAt: string; note?: string }
   | { type: "clarify"; text: string }
   | { type: "refuse"; text: string };
 
@@ -125,7 +126,7 @@ export async function converse(d: AgentDeps, who: Speaker, text: string, opts: C
   const parsed = await parseClaim(text, { userTz: who.userTz, nowUtc: now }, useLlm ? d.llm : undefined, state?.claim);
   if (parsed && "claim" in parsed) {
     if (parsed.edit && state) return redraft(d, who, parsed.claim, state.marketId);
-    if (allowNew) return redraft(d, who, parsed.claim, null, quiet);
+    if (allowNew) return redraft(d, who, parsed.claim, null, quiet, { said: text, lost: parsed.lost, judge: useLlm });
     return null;
   }
   if (!quiet && parsed && "refuse" in parsed) return { type: "refuse", text: parsed.refuse };
@@ -139,7 +140,7 @@ export async function converse(d: AgentDeps, who: Speaker, text: string, opts: C
   return null;
 }
 
-async function redraft(d: AgentDeps, who: Speaker, claim: ParsedClaim, marketId: string | null, quiet = false): Promise<AgentReply | null> {
+async function redraft(d: AgentDeps, who: Speaker, claim: ParsedClaim, marketId: string | null, quiet = false, check?: { said: string; lost?: string; judge: boolean }): Promise<AgentReply | null> {
   const now = d.now();
   const out = await draftMarket(claim, { userTz: who.userTz, nowUtc: now, circleId: who.circleId, creatorId: who.userId, matchday: who.matchday }, d.draft);
   // An unprompted offer that can't become a clean draft says nothing at all.
@@ -149,7 +150,18 @@ async function redraft(d: AgentDeps, who: Speaker, claim: ParsedClaim, marketId:
     await save(d.db, who.circleId, { claim, pending: out.pending, marketId }, now);
     return { type: "clarify", text: out.clarify };
   }
+  // Nobody sees a question that quietly changed what was said. Edits ("make it 2+") aren't whole
+  // claims, so only new ones are compared.
+  let note: string | undefined;
+  if (check) {
+    const j = check.judge ? await d.llm?.judge(check.said, out.draft.question, out.draft.ruleText) : undefined;
+    const meaning = j?.meaning ?? (check.lost ? "different" : "same");
+    if (meaning === "different") {
+      if (quiet) return null; // unprompted, only an exact match is worth interrupting for
+      note = closest((j?.missing ?? check.lost)?.trim().replace(/[.!?]+$/, ""));
+    } else if (meaning === "opposite") note = NO_SIDE;
+  }
   const m = (marketId && (await replaceDraft(d.db, marketId, out.draft))) || (await insertDraft(d.db, out.draft));
   await save(d.db, who.circleId, { claim, pending: null, marketId: m.id }, now);
-  return { type: "draft", marketId: m.id, question: m.question, ruleText: m.ruleText, p0Bps: m.p0Bps, closeAt: m.closeAt.toISOString() };
+  return { type: "draft", marketId: m.id, question: m.question, ruleText: m.ruleText, p0Bps: m.p0Bps, closeAt: m.closeAt.toISOString(), ...(note ? { note } : {}) };
 }

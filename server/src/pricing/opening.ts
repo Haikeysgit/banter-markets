@@ -21,7 +21,7 @@ const MIN_BPS = 1000;
 const MAX_BPS = 9000;
 export const toBps = (p: number) => Math.min(MAX_BPS, Math.max(MIN_BPS, Math.round(p * 10_000)));
 
-const SCORE_KINDS = new Set<MarketSpec["kind"]>(["team_win", "draw", "scoreline", "total_goals", "both_teams_score", "clean_sheet", "half_time", "goal_before"]);
+const SCORE_KINDS = new Set<MarketSpec["kind"]>(["team_win", "win_by", "draw", "scoreline", "total_goals", "both_teams_score", "clean_sheet", "half_time", "goal_before"]);
 /** Player stats that come as counts, so a rate model fits them. */
 const RATE_STATS = new Set(["goals", "assists", "shots", "shots_on_target", "fouls", "fouls_won", "offsides", "saves", "yellow", "booked"]);
 
@@ -47,7 +47,7 @@ export function openingPrice(src: PriceSources, opts: { log?: (msg: string) => v
         return undefined;
       }
     };
-    if (SCORE_KINDS.has(spec.kind)) {
+    if (SCORE_KINDS.has(spec.kind) || (spec.kind === "team_stat" && spec.stat === "goals")) {
       const p = await attempt("line", async () => {
         const line = await src.line(f);
         return line && fromLine(line, spec, f);

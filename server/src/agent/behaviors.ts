@@ -24,7 +24,7 @@ const USD = 10_000_000n;
 
 const MENTION = /@banterai\b[,:]?/gi;
 /** Cheap check before spending LLM quota on an untagged message. */
-const CLAIMISH = /\b(scor(?:e|es|ed|ing)|goals?|win(?:s|ning)?|won|beat(?:s|ing)?|smash(?:es|ing)?|thrash(?:es|ing)?|lose|loses|losing|draws?|drawing|over|under|book(?:ed|ing)|carded|cards?|yellow|red|sent off|start(?:s|ed|ing)?|bench(?:ed)?|corners?|shots?|assist(?:s|ed|ing)?|clean sheet|btts|gg|brace|hat-?trick|half time|break|first|sav(?:e|es|ing)|conced(?:e|es|ing)|relegat(?:ed|ion)|go(?:es|ing)? down|top (?:4|four)|title|league|champions?|finish(?:es|ing)? (?:above|below|ahead))\b|\d\s*-\s*\d/i;
+const CLAIMISH = /\b(scor(?:e|es|ed|ing)|goals?|win(?:s|ning)?|won|beat(?:s|ing)?|smash(?:es|ing)?|thrash(?:es|ing)?|lose|loses|losing|draws?|drawing|over|under|book(?:ed|ing)|carded|cards?|yellow|red|sent off|start(?:s|ed|ing)?|bench(?:ed)?|dropped|play(?:s|ing)?|features?|injured|miss(?:es|ing)?|corners?|shots?|assist(?:s|ed|ing)?|clean sheet|btts|gg|brace|hat-?trick|half time|break|first|sav(?:e|es|ing)|conced(?:e|es|ing)|relegat(?:ed|ion)|go(?:es|ing)? down|top (?:4|four)|title|league|champions?|finish(?:es|ing)? (?:above|below|ahead))\b|\d\s*-\s*\d/i;
 const EDITISH = /\b(make it|not|instead|change|rather|tomorrow|today|first|second|half)\b|\d/i;
 const WIN_Q = /(?:what|how much)[^?]*\bwin\b[^?$\d]*\$?\s*(\d{1,6}(?:\.\d{1,2})?)/i;
 const POOL_Q = /\b(pool|how much (?:is|dey) (?:in|inside))\b/i;
@@ -43,6 +43,20 @@ export type BanterAIDeps = {
 
 export type IncomingMessage = { id: string; circleId: string; authorId: string | null; kind: string; body: string };
 
+/** Demo replays tell their own story, step by step (demo/replay.ts). */
+const notReplay = sql`coalesce((${markets.subject}->>'replay')::boolean, false) = false`;
+
+/** Who was on the winning side and what each is paid: their shares, locked when they bet. */
+export async function winnersOf(db: Db, marketId: string, outcome: "yes" | "no"): Promise<{ handle: string; amount: string }[]> {
+  const rows = await db
+    .select({ handle: users.handle, shares: sql<string>`sum(${bets.shares})` })
+    .from(bets)
+    .innerJoin(users, eq(users.id, bets.userId))
+    .where(and(eq(bets.marketId, marketId), eq(bets.side, outcome)))
+    .groupBy(users.handle);
+  return rows.sort((a, b) => Number(BigInt(b.shares) - BigInt(a.shares))).map((r) => ({ handle: r.handle, amount: usd(BigInt(r.shares)) }));
+}
+
 const toStroops = (dollars: string) => {
   const [whole, cents = ""] = dollars.split(".");
   return BigInt(whole) * USD + BigInt((cents + "00").slice(0, 2)) * (USD / 100n);
@@ -60,7 +74,10 @@ export class BanterAI {
   }
 
   private async reply(circleId: string, r: AgentReply) {
-    if (r.type === "draft") await this.say(circleId, r.question, r.marketId);
+    if (r.type === "draft") {
+      if (r.note) await this.say(circleId, r.note);
+      await this.say(circleId, r.question, r.marketId);
+    }
     else await this.say(circleId, r.text);
   }
 
@@ -157,31 +174,21 @@ export class BanterAI {
     const soon = await this.d.db
       .select()
       .from(markets)
-      .where(and(eq(markets.status, "open"), isNotNull(markets.circleId), isNull(markets.nudgedAt), gt(markets.closeAt, now), lte(markets.closeAt, new Date(now.getTime() + NUDGE_MS))));
+      .where(and(eq(markets.status, "open"), isNotNull(markets.circleId), isNull(markets.nudgedAt), notReplay, gt(markets.closeAt, now), lte(markets.closeAt, new Date(now.getTime() + NUDGE_MS))));
     for (const m of soon) {
       const sides = new Set((await this.d.db.select({ side: bets.side }).from(bets).where(eq(bets.marketId, m.id))).map((b) => b.side));
       const empty = sides.size === 1 ? (sides.has("yes") ? "NO" : "YES") : undefined;
-      await this.say(m.circleId!, persona.nudge(m.question, empty));
+      await this.say(m.circleId!, persona.nudge(m.question, m.closeAt.getTime() - now.getTime(), empty));
       await this.d.db.update(markets).set({ nudgedAt: now }).where(eq(markets.id, m.id));
     }
 
     const settled = await this.d.db
       .select()
       .from(markets)
-      .where(and(inArray(markets.status, ["resolved_yes", "resolved_no", "void"]), isNotNull(markets.circleId), isNull(markets.announcedAt)));
+      .where(and(inArray(markets.status, ["resolved_yes", "resolved_no", "void"]), isNotNull(markets.circleId), isNull(markets.announcedAt), notReplay));
     for (const m of settled) {
       const outcome = m.status === "void" ? "void" : m.status === "resolved_yes" ? "yes" : "no";
-      const winners: { handle: string; amount: string }[] = [];
-      if (outcome !== "void") {
-        // What each winner is paid is their shares on the winning side, locked when they bet.
-        const rows = await this.d.db
-          .select({ handle: users.handle, shares: sql<string>`sum(${bets.shares})` })
-          .from(bets)
-          .innerJoin(users, eq(users.id, bets.userId))
-          .where(and(eq(bets.marketId, m.id), eq(bets.side, outcome)))
-          .groupBy(users.handle);
-        for (const r of rows.sort((a, b) => Number(BigInt(b.shares) - BigInt(a.shares)))) winners.push({ handle: r.handle, amount: usd(BigInt(r.shares)) });
-      }
+      const winners = outcome === "void" ? [] : await winnersOf(this.d.db, m.id, outcome);
       await this.say(m.circleId!, persona.announce(m.question, outcome, winners));
       await this.d.db.update(markets).set({ announcedAt: now }).where(eq(markets.id, m.id));
     }

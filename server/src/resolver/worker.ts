@@ -17,7 +17,7 @@ import { sourcesFor, type SourceId } from "../football/leagues.js";
 import type { FootballProvider } from "../football/types.js";
 import { canonicalJson, evidenceFor, sha256Hex, type Evidence, type Reading } from "./evidence.js";
 import { checkSeasonMarket, type SeasonResolverSource } from "../season/resolve.js";
-import { isSeasonSubject, settle, statFor, type MarketSubject, type MatchSubject } from "./rules.js";
+import { isAbsent, isSeasonSubject, settle, statFor, type MarketSubject, type MatchSubject } from "./rules.js";
 
 const MIN = 60_000;
 export const FIRST_CHECK_MS = 105 * MIN;
@@ -76,7 +76,7 @@ export async function recordResolution(d: ResolverDeps, m: Market, ev: Evidence)
   return true;
 }
 
-async function read(d: ResolverDeps, subject: MatchSubject, source: SourceId): Promise<Reading> {
+async function read(d: ResolverDeps, subject: MatchSubject, source: SourceId): Promise<Reading & { absent?: boolean }> {
   const provider = d.providers[source];
   const providerId = subject.fixture.providerIds[source];
   if (!provider || !providerId) return { source, providerId: providerId ?? "", outcome: "unknown", responseSha256: "" };
@@ -84,7 +84,7 @@ async function read(d: ResolverDeps, subject: MatchSubject, source: SourceId): P
     const fixture = await provider.getFixture(providerId);
     const data = fixture?.status === "finished" ? await provider.getMatchStats(providerId) : null;
     const outcome = fixture ? settle(subject.spec, fixture, data) : "unknown";
-    return { source, providerId, outcome, responseSha256: sha256Hex(canonicalJson({ fixture, data })) };
+    return { source, providerId, outcome, responseSha256: sha256Hex(canonicalJson({ fixture, data })), absent: outcome === "unknown" && isAbsent(subject.spec, data) };
   } catch (e) {
     logOf(d)(`${source} lookup failed for ${providerId}`, e);
     return { source, providerId, outcome: "unknown", responseSha256: "" };
@@ -106,9 +106,10 @@ async function resolveOne(d: ResolverDeps, m: Market, now: Date) {
   const readings = await Promise.all(sources.map((s) => read(d, subject, s)));
   await d.db.update(markets).set({ resolverCheckedAt: now }).where(eq(markets.id, m.id));
 
-  const first = readings[0]?.outcome;
+  // A player left out of one source's line-up, while the other says they didn't play or start: NO.
+  const first = readings.some((r) => r.outcome === "no") && readings.every((r) => r.outcome === "no" || r.absent) ? "no" : readings[0]?.outcome;
   let outcome: Evidence["outcome"] | undefined;
-  if (first && first !== "unknown" && readings.every((r) => r.outcome === first)) outcome = first;
+  if (first && first !== "unknown" && readings.every((r) => r.outcome === first || (first === "no" && r.absent))) outcome = first;
   else if (expired) outcome = "void";
   if (!outcome) {
     const answers = readings.map((r) => `${r.source}=${r.outcome}`).join(" ");

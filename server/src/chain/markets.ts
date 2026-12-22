@@ -2,9 +2,10 @@
 // Buffers, bigints and 'yes' | 'no', never XDR.
 import { Address, Keypair, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 
-import { call, invokeAs } from "./invoke.js";
-import { buildTx, server as defaultRpc, simulateRead } from "./network.js";
+import { call, invokeAs, sendAs } from "./invoke.js";
+import { buildSimTx, server as defaultRpc, simulateRead } from "./network.js";
 import { ContractCallError } from "./errors.js";
+import type { LanePool } from "./lanes.js";
 import { SponsorGuard, submitSponsored, type Allow, type Caller } from "./sponsor.js";
 
 export type Side = "yes" | "no";
@@ -33,6 +34,8 @@ export type ChainCtx = {
   sponsor: Keypair;
   allow: Allow;
   guard: SponsorGuard;
+  /** Accounts that pay for users' bets, so people betting together don't wait in line. */
+  pool?: LanePool;
   rpc?: rpc.Server;
 };
 
@@ -41,14 +44,10 @@ const read = (ctx: ChainCtx, fn: string, args: xdr.ScVal[]) => simulateRead(ctx.
 export async function createMarketOnChain(
   ctx: ChainCtx,
   m: { onchainId: Buffer; closeTs: number; liquidity: bigint; p0Bps: number; metaHash: Buffer },
+  urgent = false,
 ): Promise<string> {
-  const sent = await invokeAs(ctx.house, ctx.markets, "create_market", [
-    bytes(m.onchainId),
-    u64(m.closeTs),
-    i128(m.liquidity),
-    nativeToScVal(m.p0Bps, { type: "u32" }),
-    bytes(m.metaHash),
-  ]);
+  const args = [bytes(m.onchainId), u64(m.closeTs), i128(m.liquidity), nativeToScVal(m.p0Bps, { type: "u32" }), bytes(m.metaHash)];
+  const sent = ctx.pool ? await sendAs(ctx.pool, ctx.house, call(ctx.markets, "create_market", args), { urgent }) : await invokeAs(ctx.house, ctx.markets, "create_market", args, { urgent });
   return sent.hash;
 }
 
@@ -69,7 +68,7 @@ export async function prepareBuy(
   p: { buyer: string; onchainId: Buffer; side: Side; amount: bigint; minShares: bigint },
 ): Promise<{ authEntries: string[]; invocation: string; expirationLedger: number }> {
   const op = call(ctx.markets, "buy", [new Address(p.buyer).toScVal(), bytes(p.onchainId), sideScVal(p.side), i128(p.amount), i128(p.minShares)]);
-  const tx = await buildTx(ctx.sponsor.publicKey(), op);
+  const tx = buildSimTx(ctx.sponsor.publicKey(), op);
   const sim = await (ctx.rpc ?? defaultRpc).simulateTransaction(tx);
   if (rpc.Api.isSimulationError(sim)) throw new ContractCallError(sim.error);
   const fn = (op as any).body.invokeHostFunctionOp.hostFunction as xdr.HostFunction;
@@ -83,7 +82,7 @@ export async function prepareTransfer(
   t: { from: string; to: string; amount: bigint },
 ): Promise<{ authEntries: string[]; invocation: string; expirationLedger: number }> {
   const op = call(ctx.token, "transfer", [new Address(t.from).toScVal(), new Address(t.to).toScVal(), i128(t.amount)]);
-  const tx = await buildTx(ctx.sponsor.publicKey(), op);
+  const tx = buildSimTx(ctx.sponsor.publicKey(), op);
   const sim = await (ctx.rpc ?? defaultRpc).simulateTransaction(tx);
   if (rpc.Api.isSimulationError(sim)) throw new ContractCallError(sim.error);
   const fn = (op as any).body.invokeHostFunctionOp.hostFunction as xdr.HostFunction;
@@ -93,14 +92,14 @@ export async function prepareTransfer(
 /** Pay for and submit a signed transfer (withdrawal). */
 export async function submitTransfer(ctx: ChainCtx, signedAuth: string[], invocation: string, caller: Caller): Promise<{ hash: string }> {
   const fn = xdr.HostFunction.fromXDR(invocation, "base64");
-  const sent = await submitSponsored({ sponsor: ctx.sponsor, allow: ctx.allow, guard: ctx.guard, rpc: ctx.rpc }, signedAuth, fn, caller);
+  const sent = await submitSponsored({ sponsor: ctx.sponsor, allow: ctx.allow, guard: ctx.guard, pool: ctx.pool }, signedAuth, fn, caller);
   return { hash: sent.hash };
 }
 
 /** Pay for and submit a signed bet. The shares returned are the locked payout. */
-export async function submitBuy(ctx: ChainCtx, signedAuth: string[], invocation: string, caller: Caller): Promise<{ hash: string; shares: bigint }> {
+export async function submitBuy(ctx: ChainCtx, signedAuth: string[], invocation: string, caller: Caller, onSent?: (hash: string) => void): Promise<{ hash: string; shares: bigint }> {
   const fn = xdr.HostFunction.fromXDR(invocation, "base64");
-  const sent = await submitSponsored({ sponsor: ctx.sponsor, allow: ctx.allow, guard: ctx.guard, rpc: ctx.rpc }, signedAuth, fn, caller);
+  const sent = await submitSponsored({ sponsor: ctx.sponsor, allow: ctx.allow, guard: ctx.guard, pool: ctx.pool }, signedAuth, fn, caller, onSent);
   return { hash: sent.hash, shares: sent.returnValue ? decodeI128(sent.returnValue) : 0n };
 }
 

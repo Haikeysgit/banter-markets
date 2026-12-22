@@ -41,6 +41,8 @@ export const users = pgTable("users", {
   /** WebAuthn credential id (base64url) for passkey users. */
   credentialId: text("credential_id").unique(),
   isDemo: boolean("is_demo").notNull().default(false),
+  /** Signed up, with the wallet still being set up on-chain (accounts/provision.ts). */
+  walletPending: boolean("wallet_pending").notNull().default(false),
   perBetLimit: bigint("per_bet_limit", { mode: "bigint" }).notNull().default(sql`5000000000`),
   dailyLimit: bigint("daily_limit", { mode: "bigint" }).notNull().default(sql`10000000000`),
   createdAt: ts("created_at").notNull().defaultNow(),

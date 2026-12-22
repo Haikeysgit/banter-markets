@@ -130,7 +130,7 @@ export function MyPosition({ m }: { m: Card }) {
     const staked = BigInt(m.mine.yes.paidIn) + BigInt(m.mine.no.paidIn);
     if (staked === 0n) return null;
     const got = settled === "void" ? staked : BigInt(m.mine[settled].payout);
-    const line = settled === "void" ? `Refunded ${formatUsd(got)}.` : got > 0n ? `You called it: paid ${formatUsd(got)}.` : "Not this time.";
+    const line = settled === "void" ? `Refunded ${formatUsd(got)}.` : got > 0n ? `You called it: paid ${formatUsd(got)}.` : `Not this time. You lost ${formatUsd(staked)}.`;
     return <p className={`mine${got > staked ? " won" : ""}`}>{hidden ? HIDDEN : line}</p>;
   }
   const parts = (["yes", "no"] as const)
@@ -154,6 +154,33 @@ function useTicking(closeAt: string) {
   }, [closeAt]);
 }
 
+/** A picture that steps aside for the club's letters if it can't load. */
+function Picture({ name, url, className }: { name: string; url?: string; className: string }) {
+  const [broken, setBroken] = useState(false);
+  if (!url || broken) {
+    return (
+      <span className="crest" style={{ background: "var(--ink)" }} role="img" aria-label={name}>
+        {name.replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase()}
+      </span>
+    );
+  }
+  const img = <img className={className === "badge" ? "badge" : undefined} src={url} alt={name} loading="lazy" onError={() => setBroken(true)} />;
+  return className === "face" ? <span className="face">{img}</span> : img;
+}
+
+/** The player's face, or the clubs' badges. */
+export function MarketArt({ art }: { art: Card["art"] }) {
+  if (!art || (!art.face && !art.badges.length)) return null;
+  if (art.face) return <Picture key={art.face.url} name={art.face.name} url={art.face.url} className="face" />;
+  return (
+    <span className="pair">
+      {art.badges.map((b) => (
+        <Picture key={b.name} name={b.name} url={b.url} className="badge" />
+      ))}
+    </span>
+  );
+}
+
 /** The full market card in chat. "$10 pays $X" uses the live quote when one is passed in. */
 export function MarketCard({ m, onBet, pays }: { m: Card; onBet?: (side: "yes" | "no") => void; pays?: { yes?: bigint; no?: bigint } }) {
   useTicking(m.closeAt);
@@ -162,6 +189,7 @@ export function MarketCard({ m, onBet, pays }: { m: Card; onBet?: (side: "yes" |
   return (
     <div className="card mk" data-market={m.id}>
       <div className="mk-hd">
+        <MarketArt art={m.art} />
         <div className="t">
           <div className="mk-q" style={{ marginTop: 2 }}>
             {m.question}
@@ -217,10 +245,15 @@ export function MarketCard({ m, onBet, pays }: { m: Card; onBet?: (side: "yes" |
 export function DraftCard({ m, onCreate, onSkip, busy }: { m: Card; onCreate: () => void; onSkip: () => void; busy?: boolean }) {
   return (
     <div className="card mk draft" data-market={m.id}>
-      <div className="mk-q" style={{ marginTop: 0 }}>
-        {m.question}
+      <div className="mk-hd">
+        <MarketArt art={m.art} />
+        <div className="t">
+          <div className="mk-q" style={{ marginTop: 2 }}>
+            {m.question}
+          </div>
+          <div className="mk-sub">Closes {localTime(m.closeAt)}</div>
+        </div>
       </div>
-      <div className="mk-sub">Closes {localTime(m.closeAt)}</div>
       {m.sourceMode === "single" && (
         <div style={{ marginTop: 8 }}>
           <span className="tag single">Single source</span>
@@ -232,7 +265,7 @@ export function DraftCard({ m, onCreate, onSkip, busy }: { m: Card; onCreate: ()
       </div>
       <div className="acts">
         <button className="btn primary" style={{ height: 40, fontSize: 14 }} type="button" onClick={onCreate} disabled={busy}>
-          {busy ? "Creating…" : "Create market"}
+          {busy ? "Opening on Stellar…" : "Create market"}
         </button>
         <button className="btn ghost" style={{ height: 40, fontSize: 14 }} type="button" onClick={onSkip} disabled={busy}>
           Not now

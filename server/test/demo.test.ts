@@ -109,6 +109,31 @@ describe("judge demo kit", () => {
     expect(await friendBets()).toHaveLength(before);
   });
 
+  it("a_replay_always_has_a_winner_and_says_what_is_happening", async () => {
+    const t = await setup();
+    const { circleId } = await joinDemo(t.deps, t.judge);
+    t.hub.subscribe([`circle:${circleId}`], undefined, () => {});
+    const { marketId } = await startReplay(t.deps, t.judge);
+    const bettors = new DemoBettors(t.deps, () => 0); // left to chance, both would pick YES
+    await bettors.tick();
+    await bettors.tick();
+    await bettors.tick();
+    const placed = await t.db.select().from(bets).where(eq(bets.marketId, marketId));
+    expect(placed.map((b) => b.side).sort()).toEqual(["no", "yes"]);
+
+    const [m] = await t.db.select().from(markets).where(eq(markets.id, marketId));
+    t.clock.now = new Date(m.closeAt.getTime() + 1000);
+    await settleDueReplays(t.deps);
+    await settleDueReplays(t.deps); // a second pass repeats nothing
+    const said = (await t.db.select().from(messages).where(eq(messages.circleId, circleId)).orderBy(messages.seq)).filter((x) => !x.authorId).map((x) => x.body);
+    const story = said.slice(said.indexOf(m.question) + 1);
+    expect(story).toHaveLength(3);
+    expect(story[0]).toMatch(/already played on .*closes in \d+ seconds/);
+    expect(story[1]).toMatch(/Betting is closed/);
+    expect(story[2]).toMatch(/It finished .+ \d+-\d+ .+\. Settled (YES|NO)\. Paid out: @\w+_demo \$\d/);
+    expect(said.join(" ")).not.toMatch(/kickoff on|10 minutes/);
+  });
+
   it("replay_settles_from_the_recorded_match_and_pays_out", async () => {
     const t = await setup();
     const { circleId } = await joinDemo(t.deps, t.judge);

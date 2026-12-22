@@ -3,7 +3,7 @@ import type { ParseCtx, ParseResult, ParsedClaim } from "./claim.js";
 import { fallbackParse } from "./fallback.js";
 import type { LlmChain } from "./llm.js";
 
-export type ParseAnswer = ParseResult extends infer R ? (R extends { claim: ParsedClaim } ? R & { edit?: boolean } : R) : never;
+export type ParseAnswer = ParseResult extends infer R ? (R extends { claim: ParsedClaim } ? R & { edit?: boolean; lost?: string } : R) : never;
 
 export async function parseClaim(text: string, ctx: ParseCtx, llm?: LlmChain, current?: ParsedClaim): Promise<ParseAnswer> {
   if (llm?.available()) {

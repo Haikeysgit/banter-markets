@@ -18,6 +18,11 @@ export class HttpError extends Error {
 }
 
 export type Chain = {
+  /**
+   * The address this signer's wallet will have, before it's deployed. Throws when this caller has
+   * made too many. With it, sign-up doesn't wait for the chain; without it, it does.
+   */
+  planWallet?(signer: SignerInput, caller?: { ip?: string }): string;
   mintTestUsd(to: string, amount: bigint): Promise<string>;
   /** Deploy a smart account controlled by this signer; the sponsor pays. Returns its C… address. */
   createWallet(signer: SignerInput, caller?: { ip?: string }): Promise<string>;
@@ -40,7 +45,7 @@ export async function assertCanRegister(db: Db, rawHandle: string, signerPublicK
 
 export async function registerUser(
   db: Db,
-  input: { handle: string; accountAddress: string; signerKind: "passkey" | "demo"; isDemo?: boolean; signerPublicKey?: string; credentialId?: string },
+  input: { handle: string; accountAddress: string; signerKind: "passkey" | "demo"; isDemo?: boolean; signerPublicKey?: string; credentialId?: string; walletPending?: boolean },
   now: Date,
 ) {
   const handle = input.handle.trim().toLowerCase();
@@ -62,6 +67,7 @@ export async function registerUser(
       isDemo: input.isDemo ?? false,
       signerPublicKey: input.signerPublicKey,
       credentialId: input.credentialId,
+      walletPending: input.walletPending ?? false,
     })
     .returning();
   return { user, token: await newSession(db, user.id, now) };
