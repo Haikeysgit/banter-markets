@@ -82,13 +82,16 @@ export class BanterAI {
   }
 
   /** Called after every member message. Never throws: chat must not break because of BanterAI. */
-  async onMessage(m: IncomingMessage): Promise<void> {
-    try {
-      await this.handle(m);
-    } catch (e) {
-      (this.d.log ?? console.error)("BanterAI failed on a message", e);
-    }
+  onMessage(m: IncomingMessage): Promise<void> {
+    // One circle, one conversation: answer in the order people spoke. Circles don't wait on each other.
+    const turn = (this.turns.get(m.circleId) ?? Promise.resolve()).then(async () => {
+      await this.handle(m).catch((e) => (this.d.log ?? console.error)("BanterAI failed on a message", e));
+    });
+    this.turns.set(m.circleId, turn);
+    void turn.then(() => this.turns.get(m.circleId) === turn && this.turns.delete(m.circleId));
+    return turn;
   }
+  private turns = new Map<string, Promise<void>>();
 
   private async handle(m: IncomingMessage) {
     if (!m.authorId || m.kind !== "text") return;

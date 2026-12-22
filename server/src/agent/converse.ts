@@ -125,7 +125,10 @@ export async function converse(d: AgentDeps, who: Speaker, text: string, opts: C
 
   const parsed = await parseClaim(text, { userTz: who.userTz, nowUtc: now }, useLlm ? d.llm : undefined, state?.claim);
   if (parsed && "claim" in parsed) {
-    if (parsed.edit && state) return redraft(d, who, parsed.claim, state.marketId);
+    if (parsed.edit && state) {
+      const [open] = state.marketId ? await d.db.select({ question: markets.question }).from(markets).where(eq(markets.id, state.marketId)) : [];
+      return redraft(d, who, parsed.claim, state.marketId, false, { said: text, lost: parsed.lost, judge: useLlm, earlier: open?.question });
+    }
     if (allowNew) return redraft(d, who, parsed.claim, null, quiet, { said: text, lost: parsed.lost, judge: useLlm });
     return null;
   }
@@ -140,7 +143,7 @@ export async function converse(d: AgentDeps, who: Speaker, text: string, opts: C
   return null;
 }
 
-async function redraft(d: AgentDeps, who: Speaker, claim: ParsedClaim, marketId: string | null, quiet = false, check?: { said: string; lost?: string; judge: boolean }): Promise<AgentReply | null> {
+async function redraft(d: AgentDeps, who: Speaker, claim: ParsedClaim, marketId: string | null, quiet = false, check?: { said: string; lost?: string; judge: boolean; earlier?: string }): Promise<AgentReply | null> {
   const now = d.now();
   const out = await draftMarket(claim, { userTz: who.userTz, nowUtc: now, circleId: who.circleId, creatorId: who.userId, matchday: who.matchday }, d.draft);
   // An unprompted offer that can't become a clean draft says nothing at all.
@@ -150,11 +153,11 @@ async function redraft(d: AgentDeps, who: Speaker, claim: ParsedClaim, marketId:
     await save(d.db, who.circleId, { claim, pending: out.pending, marketId }, now);
     return { type: "clarify", text: out.clarify };
   }
-  // Nobody sees a question that quietly changed what was said. Edits ("make it 2+") aren't whole
-  // claims, so only new ones are compared.
+  // Nobody sees a question that quietly changed what was said. An edit ("make it 2+") is compared
+  // together with the question it changes.
   let note: string | undefined;
   if (check) {
-    const j = check.judge ? await d.llm?.judge(check.said, out.draft.question, out.draft.ruleText) : undefined;
+    const j = check.judge ? await d.llm?.judge(check.said, out.draft.question, out.draft.ruleText, check.earlier) : undefined;
     const meaning = j?.meaning ?? (check.lost ? "different" : "same");
     if (meaning === "different") {
       if (quiet) return null; // unprompted, only an exact match is worth interrupting for

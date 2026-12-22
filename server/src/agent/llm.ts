@@ -70,6 +70,8 @@ Decide if the market settles exactly the friend's claim. Reply with JSON only: {
 - "different": some result would make the friend right but the market wrong for them, or the other way round.
 Try to imagine such a result before you answer. Playing and starting differ (a substitute plays without starting).
 "Won't win" allows a draw, so it is the opposite of "Will they win?". "Won't lose" is the opposite of "Will the other team win?".
+If "earlier" is given, that question was already open: "said" either changes it ("make it 2+", "not Saka, Palmer"), so the
+friend's claim is the earlier one with that change, or is a whole new claim of its own that replaces it.
 Ignore: which upcoming match it is (their next one is right when none was named), 90 minutes against extra time,
 void rules, spelling, nicknames, opinions about how likely it is, and pidgin wording. A bare number means at least that many.
 "missing": only for "different", a few plain words for what the market leaves out or changes, like "whether it's a header".`;
@@ -141,6 +143,14 @@ export class LlmChain {
       } catch {
         continue;
       }
+      // Some models tuck these two inside the claim.
+      const inner = (json as { claim?: Record<string, unknown> })?.claim;
+      for (const k of ["lost", "edit"]) {
+        if (inner && k in inner) {
+          (json as Record<string, unknown>)[k] ??= inner[k];
+          delete inner[k];
+        }
+      }
       const a = Answer.safeParse(json);
       if (!a.success) continue;
       const ans = a.data;
@@ -162,11 +172,11 @@ export class LlmChain {
    * claim, asked of a different model first, so a claim no market fits is caught whatever it is.
    * Undefined when no model could answer.
    */
-  async judge(said: string, question: string, rule: string): Promise<{ meaning: "same" | "opposite" | "different"; missing?: string } | undefined> {
+  async judge(said: string, question: string, rule: string, earlier?: string): Promise<{ meaning: "same" | "opposite" | "different"; missing?: string } | undefined> {
     for (const p of [...this.providers.slice(1), ...this.providers.slice(0, 1)]) {
       if (!this.ready(p)) continue;
       try {
-        const raw = await this.ask(p, JUDGE_PROMPT, JSON.stringify({ said, question, rule }), 8_000);
+        const raw = await this.ask(p, JUDGE_PROMPT, JSON.stringify({ said, ...(earlier ? { earlier } : {}), question, rule }), 8_000);
         const a = raw === undefined ? undefined : Judgement.safeParse(dropEmpty(JSON.parse(raw)));
         if (a?.success) return a.data;
       } catch {

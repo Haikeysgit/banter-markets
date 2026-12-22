@@ -213,3 +213,24 @@ test("newest_message_stays_above_the_message_box", async ({ browser }) => {
     })
     .toBe(true);
 });
+
+test("an_old_payout_is_never_shown_for_a_new_amount", async ({ browser }) => {
+  const a = await newUser(browser, "ada");
+  await newCircle(a.page, "Quoters");
+  await liveMarket(a.page);
+  await a.page.locator(".card.mk .yes").last().click();
+  const payout = a.page.locator(".win b");
+  const confirm = a.page.getByRole("button", { name: "Confirm bet" });
+  await expect(payout).toContainText("$");
+  await expect(confirm).toBeEnabled();
+  // The next price is slow to arrive: the $10 payout must not stand in for $100.
+  await a.page.route("**/quote?*", async (r) => {
+    await new Promise((d) => setTimeout(d, 1_500));
+    await r.continue();
+  });
+  await a.page.getByLabel("Amount in dollars").fill("100");
+  await expect(payout).toHaveText("…", { timeout: 500 });
+  await expect(confirm).toBeDisabled({ timeout: 500 });
+  await expect(payout).toContainText("$1", { timeout: 5_000 });
+  await expect(confirm).toBeEnabled();
+});

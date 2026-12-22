@@ -19,7 +19,7 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
   const [hidden] = useBalanceHidden();
   const [side, setSide] = useState<"yes" | "no">("yes");
   const [amount, setAmount] = useState("10");
-  const [quote, setQuote] = useState<Quote | null>(null);
+  const [priced, setPriced] = useState<{ key: string; q: Quote } | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "form" });
   const [err, setErr] = useState<string | null>(null);
 
@@ -43,6 +43,11 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
   if (!problem && bal.data !== undefined && stake > bal.data) problem = `You have ${formatUsd(bal.data)}. Bet that or less.`;
   if (!problem && stake > left) problem = `That would pass your daily limit. ${formatUsd(left)} left today.`;
 
+  // A price only counts for the exact market, side and amount it was asked for: never show, or
+  // confirm on, the last one while the next is on its way.
+  const key = `${m?.id}|${side}|${stake}`;
+  const quote = priced?.key === key ? priced.q : null;
+
   // Live quote, refreshed as the amount or side changes.
   useEffect(() => {
     if (!m || problem || phase.kind !== "form") return;
@@ -50,9 +55,9 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
     const t = setTimeout(async () => {
       try {
         const q = await api<Quote>(`/markets/${m.id}/quote?side=${side}&amount=${stake}`);
-        if (!off) setQuote(q);
+        if (!off) setPriced({ key, q });
       } catch {
-        if (!off) setQuote(null);
+        if (!off) setPriced(null);
       }
     }, 250);
     return () => {
@@ -93,7 +98,7 @@ export function BetSheet({ bet, onClose }: { bet: { market: MarketCard; side: "y
       if (sent && !here()) return toast(`Your bet didn't go through: ${(e as Error).message}`);
       if (e instanceof ApiError && e.extra.code === "odds_moved") {
         setPhase({ kind: "moved", was: frozen, now: BigInt(String(e.extra.newQuote)) });
-        setQuote((q) => (q ? { ...q, shares: String(e.extra.newQuote) } : q));
+        if (quote) setPriced({ key, q: { ...quote, shares: String(e.extra.newQuote) } });
         return;
       }
       const name = (e as Error)?.name;

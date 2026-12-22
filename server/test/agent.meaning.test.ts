@@ -26,7 +26,7 @@ afterEach(async () => {
 type Verdict = { meaning: "same" | "opposite" | "different"; missing?: string };
 /** One model reads the claim, then judges the finished question. `verdict` undefined: it's out of quota. */
 function llmWith(claim: object, verdict?: Verdict, extra: object = {}) {
-  const judged: { said: string; question: string; rule: string }[] = [];
+  const judged: { said: string; question: string; rule: string; earlier?: string }[] = [];
   const fetchFn = (async (_u: string, init?: RequestInit) => {
     const user = JSON.parse(JSON.parse(String(init?.body)).messages.at(-1).content);
     if ("question" in user) {
@@ -103,16 +103,32 @@ describe("the finished question is compared with what was said", () => {
     expect((await t.said())[0].body).toBe(persona.closest("the header"));
   });
 
-  it("edits_are_not_judged_as_if_they_were_whole_claims", async () => {
-    // "make it 2+" on its own never means the same as the full question.
-    const { llm, judged } = llmWith({ ...SCORES, n: 2 }, { meaning: "different" }, { edit: true });
+  it("an_edit_is_judged_together_with_the_card_it_changes", async () => {
+    // "make it 2+" means nothing alone, so the judge is told what was open before.
+    const { llm, judged } = llmWith({ ...SCORES, n: 2 }, { meaning: "same" }, { edit: true });
     const t = await chat(llm);
-    await t.say("@BanterAI Saka will score"); // nothing open yet, so this one is judged
-    const before = judged.length;
+    await t.say("@BanterAI Saka will score");
     await t.say("make it 2+");
-    expect(before).toBe(1);
-    expect(judged).toHaveLength(1);
-    expect((await t.said()).at(-1)!.marketId).not.toBeNull();
+    expect(judged[0]).not.toHaveProperty("earlier");
+    expect(judged[1]).toMatchObject({ said: "make it 2+", earlier: expect.stringMatching(/Saka score/) });
+    expect((await t.said()).every((m) => m.marketId)).toBe(true); // a faithful edit needs no comment
+  });
+
+  it("an_edit_that_changes_the_meaning_is_admitted_too", async () => {
+    // Live, 2026-12-22: with a card open, "Haaland will score a header" was taken as an edit and
+    // the header was dropped without a word.
+    const { llm } = llmWith(SCORES, { meaning: "different", missing: "whether it's a header" }, { edit: true });
+    const t = await chat(llm);
+    await t.say("@BanterAI Saka will play");
+    await t.say("@BanterAI Saka will score a header");
+    expect((await t.said()).at(-2)!.body).toBe(persona.closest("whether it's a header"));
+  });
+
+  it("a_note_the_reader_misplaces_inside_the_claim_still_counts", async () => {
+    const { llm } = llmWith({ ...SCORES, lost: "the header" });
+    const t = await chat(llm);
+    await t.say("@BanterAI Saka will score a header");
+    expect((await t.said())[0].body).toBe(persona.closest("the header"));
   });
 });
 
@@ -122,6 +138,23 @@ const drafted = (o: DraftOutcome) => {
   return o.draft;
 };
 const spec = (o: DraftOutcome) => (drafted(o).subject as { spec: MarketSpec }).spec;
+
+describe("a busy chat", () => {
+  it("messages_sent_together_are_answered_in_order", async () => {
+    // The first answer takes longest; the second must still wait for it.
+    let n = 0;
+    const fetchFn = (async (_u: string, init?: RequestInit) => {
+      const user = JSON.parse(JSON.parse(String(init?.body)).messages.at(-1).content);
+      if ("question" in user) return new Response(JSON.stringify({ choices: [{ message: { content: '{"meaning":"same"}' } }] }));
+      if (n++ === 0) await new Promise((r) => setTimeout(r, 300));
+      const claim = /play/.test(user.message) ? { kind: "player_plays", player: "Saka" } : { kind: "team_win", team: "Chelsea" };
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ type: "claim", claim }) } }] }));
+    }) as unknown as typeof fetch;
+    const t = await chat(new LlmChain([{ name: "groq", apiKey: "k", model: "m" }], fetchFn));
+    await Promise.all([t.say("@BanterAI Saka will play"), t.say("@BanterAI Chelsea will win")]);
+    expect((await t.said()).map((m) => m.body)).toEqual([expect.stringMatching(/Saka play/), expect.stringMatching(/Chelsea beat/)]);
+  });
+});
 
 describe("claims that had no market of their own", () => {
   it("playing_is_not_the_same_as_starting", async () => {
