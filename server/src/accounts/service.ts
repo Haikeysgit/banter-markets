@@ -1,6 +1,6 @@
 // Accounts, sessions, the daily test-dollar faucet and self-imposed limits.
 import { StrKey } from "@stellar/stellar-sdk";
-import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, or, sql } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 
 import type { Db } from "../db/client.js";
@@ -29,12 +29,20 @@ export type Chain = {
 };
 
 const HANDLE = /^[a-z0-9_]{3,20}$/;
+/** Names people would take for us, or for the demo friends. */
+const RESERVED = /^(banter.*|_*(admin|support|system|official|house|resolver|everyone)_*|.*_demo)$/;
+
+function cleanHandle(raw: string): string {
+  const handle = raw.trim().toLowerCase();
+  if (!HANDLE.test(handle)) throw new HttpError(400, "Handles are 3 to 20 letters, numbers or underscores.");
+  if (RESERVED.test(handle)) throw new HttpError(409, "That handle is taken.");
+  return handle;
+}
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
 /** Refuse early, before a wallet is paid for: bad or taken handle, or a signer already in use. */
 export async function assertCanRegister(db: Db, rawHandle: string, signerPublicKey: string) {
-  const handle = rawHandle.trim().toLowerCase();
-  if (!HANDLE.test(handle)) throw new HttpError(400, "Handles are 3 to 20 letters, numbers or underscores.");
+  const handle = cleanHandle(rawHandle);
   const taken = await db
     .select({ handle: users.handle })
     .from(users)
@@ -48,8 +56,7 @@ export async function registerUser(
   input: { handle: string; accountAddress: string; signerKind: "passkey" | "demo"; isDemo?: boolean; signerPublicKey?: string; credentialId?: string; walletPending?: boolean },
   now: Date,
 ) {
-  const handle = input.handle.trim().toLowerCase();
-  if (!HANDLE.test(handle)) throw new HttpError(400, "Handles are 3 to 20 letters, numbers or underscores.");
+  const handle = cleanHandle(input.handle);
   if (!StrKey.isValidContract(input.accountAddress)) throw new HttpError(400, "That is not a Stellar smart-account address.");
   const taken = await db
     .select({ handle: users.handle, address: users.accountAddress })
@@ -94,22 +101,27 @@ export async function userForToken(db: Db, token: string | undefined, now: Date)
   return row?.user;
 }
 
-/**
- * Grant $1,000 test USD if the user has had none in the last 24 hours. The grant row is written
- * under a lock on the user before minting, so two simultaneous taps cannot both be paid.
- */
+/** The last top-up that counts. One with no transaction after this long was cut off: never sent. */
+const CUT_OFF_MS = 2 * 60_000;
+const countsAsGranted = (userId: string, now: Date) =>
+  and(eq(faucetGrants.userId, userId), or(isNotNull(faucetGrants.txHash), gt(faucetGrants.grantedAt, new Date(now.getTime() - CUT_OFF_MS))));
+
 /** When the next free top-up is allowed, or null if it is allowed now. */
 export async function faucetNextAt(db: Db, userId: string, now: Date): Promise<string | null> {
-  const [last] = await db.select().from(faucetGrants).where(eq(faucetGrants.userId, userId)).orderBy(desc(faucetGrants.grantedAt)).limit(1);
+  const [last] = await db.select().from(faucetGrants).where(countsAsGranted(userId, now)).orderBy(desc(faucetGrants.grantedAt)).limit(1);
   if (!last || now.getTime() - last.grantedAt.getTime() >= DAY_MS) return null;
   return new Date(last.grantedAt.getTime() + DAY_MS).toISOString();
 }
 
+/**
+ * Grant $1,000 test USD if the user has had none in the last 24 hours. The grant row is written
+ * under a lock on the user before minting, so two simultaneous taps cannot both be paid.
+ */
 export async function grantFaucet(db: Db, chain: Chain, userId: string, now: Date) {
   const grant = await db.transaction(async (tx) => {
     const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
     if (!user) throw new HttpError(404, "No such user.");
-    const [last] = await tx.select().from(faucetGrants).where(eq(faucetGrants.userId, userId)).orderBy(desc(faucetGrants.grantedAt)).limit(1);
+    const [last] = await tx.select().from(faucetGrants).where(countsAsGranted(userId, now)).orderBy(desc(faucetGrants.grantedAt)).limit(1);
     if (last && now.getTime() - last.grantedAt.getTime() < DAY_MS) {
       throw new HttpError(429, "You already got today's free test dollars.", {
         nextAt: new Date(last.grantedAt.getTime() + DAY_MS).toISOString(),

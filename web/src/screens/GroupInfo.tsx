@@ -76,7 +76,10 @@ export function GroupInfo({ open, onClose, circle }: { open: boolean; onClose: (
   const remove = (m: Member) =>
     act(
       () => api(`/circles/${circle.id}/members/${m.id}`, { method: "DELETE" }),
-      () => qc.invalidateQueries({ queryKey: keys.members(circle.id) }),
+      () => {
+        qc.invalidateQueries({ queryKey: keys.members(circle.id) });
+        qc.invalidateQueries({ queryKey: keys.circles }); // the invite link changed
+      },
     );
 
   return (
@@ -167,7 +170,7 @@ export function GroupInfo({ open, onClose, circle }: { open: boolean; onClose: (
             <p className="muted" style={{ fontSize: 13.5, marginTop: 4 }}>
               {confirm.kind === "leave"
                 ? `You'll stop seeing this chat. Bets you already placed still pay out.${isOwner ? " The longest-standing member becomes the owner." : ""}`
-                : "They'll stop seeing this chat. Bets they already placed still pay out."}
+                : "They'll stop seeing this chat, and the invite link changes so the old one can't let them back in. Bets they already placed still pay out."}
             </p>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 18 }}>
               <button className="btn ghost" type="button" onClick={() => setConfirm(null)} disabled={busy}>

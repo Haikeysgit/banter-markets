@@ -45,6 +45,10 @@ export function loadConfig(raw: Record<string, string | undefined> = process.env
   if (e.NODE_ENV === "production") {
     if (!e.DATABASE_URL) throw new Error("DATABASE_URL is required in production");
     if (!e.BANTER_KEYS) throw new Error("BANTER_KEYS is required in production");
+    // Passkeys belong to this exact address: the wrong one here would lock everyone out later.
+    if (!raw.WEB_ORIGIN?.trim()) throw new Error("WEB_ORIGIN is required in production: the https address people will open");
+    const { protocol, hostname } = new URL(e.WEB_ORIGIN);
+    if (protocol !== "https:" && hostname !== "localhost") throw new Error("WEB_ORIGIN must be an https address in production");
   }
   return {
     env: e.NODE_ENV,

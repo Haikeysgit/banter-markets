@@ -68,7 +68,7 @@ export class EspnProvider implements FootballProvider {
         // Matches around today change minute to minute; other days rarely do. A moved kickoff is
         // caught by the fixture watch, which reads the match itself.
         const quiet = d.getTime() > Date.now() + DAY_MS || d.getTime() < Date.now() - 3 * DAY_MS;
-        const sb = await this.fetchJson(`${BASE}/${league}/scoreboard?dates=${ymd(d)}`, { ttlMs: quiet ? 3 * 3_600_000 : 60_000 });
+        const sb = await this.fetchJson(`${BASE}/${league}/scoreboard?dates=${ymd(d)}`, { ttlMs: quiet ? 3 * 3_600_000 : 60_000, staleOk: true });
         for (const ev of sb?.events ?? []) {
           const f = this.toFixture(league, ev);
           if (f.kickoffUtc >= fromUtc && f.kickoffUtc <= toUtc) out.push(f);
@@ -97,7 +97,7 @@ export class EspnProvider implements FootballProvider {
     const got = await this.summary(providerId);
     const side = got?.s.header?.competitions?.[0]?.competitors?.find((c: any) => teamKey(c.team.displayName) === teamKeyWanted);
     if (!side) return [];
-    const sched = await this.fetchJson(`${BASE}/all/teams/${side.team.id}/schedule`, { ttlMs: 3_600_000 });
+    const sched = await this.fetchJson(`${BASE}/all/teams/${side.team.id}/schedule`, { ttlMs: 3_600_000, staleOk: true });
     return (sched?.events ?? [])
       .filter((e: any) => e.competitions?.[0]?.status?.type?.completed && new Date(e.date) < before)
       .map((e: any) => this.toFixture(e.league?.slug ?? got!.league, e))

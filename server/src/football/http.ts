@@ -46,12 +46,18 @@ const PAUSE_MS = 15 * 60_000;
 /** Kept answers older than this are deleted at startup. */
 const KEEP_MS = 7 * 86_400_000;
 
+/** How old an answer may be when the source can't be asked and the caller accepts an old one. */
+const STALE_MS = 24 * 3_600_000;
+/** How much JSON text to keep in memory; match summaries run to a megabyte each. */
+const MEMORY_CHARS = 30_000_000;
+
 type Entry = { url: string; at: number; data: unknown };
 export type LiveFetchOpts = {
   fetchFn?: typeof fetch;
   now?: () => number;
   /** Keep answers here so a restart doesn't ask for everything again. */
   cacheDir?: string;
+  memoryChars?: number;
 };
 
 /**
@@ -60,8 +66,24 @@ export type LiveFetchOpts = {
  * the source refuses us. 404 means "no data".
  */
 export function liveFetch(limiter: RateLimiter, o: LiveFetchOpts = {}): FetchJson {
-  const { fetchFn = fetch, now = Date.now, cacheDir } = o;
-  const cache = new Map<string, Entry>();
+  const { fetchFn = fetch, now = Date.now, cacheDir, memoryChars = MEMORY_CHARS } = o;
+  /** Most recently used last. */
+  const cache = new Map<string, { e: Entry; size: number }>();
+  let held = 0;
+  const forget = (url: string) => {
+    held -= cache.get(url)?.size ?? 0;
+    cache.delete(url);
+  };
+  const keep = (e: Entry, size: number) => {
+    forget(e.url);
+    cache.set(e.url, { e, size });
+    held += size;
+    for (const url of cache.keys()) {
+      if (held <= memoryChars) break;
+      forget(url);
+    }
+    return e;
+  };
   const asking = new Map<string, Promise<unknown>>();
   let pausedUntil = 0;
 
@@ -75,12 +97,13 @@ export function liveFetch(limiter: RateLimiter, o: LiveFetchOpts = {}): FetchJso
   }
   const saved = (url: string): Entry | undefined => {
     const hit = cache.get(url);
-    if (hit || !cacheDir) return hit;
+    if (hit) return keep(hit.e, hit.size);
+    if (!cacheDir) return undefined;
     try {
-      const e = JSON.parse(readFileSync(fileFor(url), "utf8")) as Entry;
+      const text = readFileSync(fileFor(url), "utf8");
+      const e = JSON.parse(text) as Entry;
       if (e.url !== url || typeof e.at !== "number") return undefined;
-      cache.set(url, e);
-      return e;
+      return keep(e, text.length);
     } catch {
       return undefined; // never kept, or cut off mid-write: ask again
     }
@@ -101,8 +124,8 @@ export function liveFetch(limiter: RateLimiter, o: LiveFetchOpts = {}): FetchJso
       throw new SourceBlockedError(`${res.status} from ${new URL(url).host}; pausing until ${new Date(pausedUntil).toISOString()}`);
     }
     if (!res.ok) throw new Error(`${res.status} from ${new URL(url).host}`);
-    const e: Entry = { url, at: now(), data: await res.json() };
-    cache.set(url, e);
+    const text = await res.text();
+    const e = keep({ url, at: now(), data: JSON.parse(text) }, text.length);
     if (cacheDir) await writeFile(fileFor(url), JSON.stringify(e)).catch(() => {}); // a full disk only costs a repeat request
     return e.data;
   }
@@ -118,6 +141,7 @@ export function liveFetch(limiter: RateLimiter, o: LiveFetchOpts = {}): FetchJso
       p = ask(url).finally(() => asking.delete(url));
       asking.set(url, p);
     }
+    if (opts?.staleOk && hit && now() - hit.at < STALE_MS) return p.catch(() => hit.data);
     return p;
   };
 }

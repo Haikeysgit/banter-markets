@@ -27,7 +27,7 @@ export class Indexer {
       rpc: EventsRpc;
       contractId: string;
       /** Ledger to start from when no cursor is stored (the deploy ledger). */
-      startLedger: number;
+      startLedger: number | (() => Promise<number>);
       /** Tests only: ignore any stored cursor. */
       resetCursor?: boolean;
       log?: (msg: string, err?: unknown) => void;
@@ -75,9 +75,10 @@ export class Indexer {
     const { db, rpc, contractId } = this.deps;
     const [stored] = this.deps.resetCursor ? [] : await db.select().from(chainCursors).where(eq(chainCursors.name, CURSOR));
     const filters = [{ type: "contract" as const, contractIds: [contractId] }];
+    const { startLedger } = this.deps;
     const res: any = stored
       ? await rpc.getEvents({ cursor: stored.cursor, filters, limit: 100 } as any)
-      : await rpc.getEvents({ startLedger: this.deps.startLedger, filters, limit: 100 });
+      : await rpc.getEvents({ startLedger: typeof startLedger === "number" ? startLedger : await startLedger(), filters, limit: 100 });
     for (const e of res.events as RawEvent[]) await this.apply(e);
     if (res.cursor) {
       await db
@@ -147,6 +148,8 @@ export class Indexer {
         .insert(payouts)
         .values({ eventId: e.id, marketId: market.id, userId: user?.id ?? null, address, amount: BigInt(data.amount as bigint), txHash: e.txHash })
         .onConflictDoNothing({ target: payouts.eventId });
+      // Their balance just grew, whichever screen they're on.
+      if (user && BigInt(data.amount as bigint) > 0n) hub.publish("global", { type: "paid", data: { marketId: market.id }, to: user.id });
     }
   }
 }

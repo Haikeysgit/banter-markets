@@ -58,6 +58,31 @@ describe("asking football sources", () => {
     expect(second.asked).toHaveLength(1);
   });
 
+  it("while_a_source_refuses_us_an_old_answer_beats_none_where_that_is_safe", async () => {
+    let refuse = false;
+    const t = setup(() => (refuse ? new Response("", { status: 403 }) : ok()));
+    await t.get(URL_A, { ttlMs: 60_000 });
+    refuse = true;
+    t.clock.t += 120_000;
+    expect(await t.get(URL_A, { ttlMs: 60_000, staleOk: true })).toEqual({ n: 1 }); // a fixture list
+    await expect(t.get(URL_A, { ttlMs: 60_000 })).rejects.toThrow(SourceBlockedError); // settling money
+    t.clock.t += 25 * 3_600_000;
+    await expect(t.get(URL_A, { ttlMs: 60_000, staleOk: true })).rejects.toThrow(SourceBlockedError); // too old to trust
+  });
+
+  it("memory_holds_only_so_much", async () => {
+    const big = JSON.stringify({ pad: "x".repeat(1000) });
+    const clock = { t: 1 };
+    const asked: string[] = [];
+    const fetchFn = (async (u: string) => (asked.push(u), new Response(big))) as unknown as typeof fetch;
+    const get = liveFetch(new RateLimiter(1000, 1000), { fetchFn, now: () => clock.t, memoryChars: 5_000 });
+    for (let i = 0; i < 10; i++) await get(`https://example.test/${i}`);
+    await get("https://example.test/9"); // recent: still here
+    expect(asked).toHaveLength(10);
+    await get("https://example.test/0"); // the oldest made room
+    expect(asked).toHaveLength(11);
+  });
+
   it("how_long_to_keep_an_answer_can_depend_on_the_answer", async () => {
     const t = setup(ok);
     const ttlMs = (d: { n: number }) => (d.n === 1 ? 600_000 : 0);

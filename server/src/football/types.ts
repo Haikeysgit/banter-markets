@@ -83,4 +83,11 @@ export interface FootballProvider {
 }
 
 /** Fetch JSON by URL; undefined when there is no data (for example a day with no recording). */
-export type FetchJson = (url: string, opts?: { ttlMs?: number | ((data: any) => number) }) => Promise<any | undefined>;
+export type FetchJson = (
+  url: string,
+  opts?: {
+    ttlMs?: number | ((data: any) => number);
+    /** While the source is refusing us or down, an answer up to a day old will do. Never for settling. */
+    staleOk?: boolean;
+  },
+) => Promise<any | undefined>;

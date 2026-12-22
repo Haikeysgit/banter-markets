@@ -47,19 +47,30 @@ const CHAT: [number, string][] = [
 export const friendKey = (seed: string, handle: string) => Keypair.fromRawEd25519Seed(createHash("sha256").update(`${seed}:demo:${handle}`).digest());
 
 let seeding: Promise<string> | undefined;
+let toppingUp: Promise<void> | undefined;
+
+const circleReady = (d: DemoDeps) => (seeding ??= ensureDemoCircle(d).finally(() => (seeding = undefined)));
+
+/** Open what's missing. Football data being down never gets in the way of the circle itself. */
+const topUp = (d: DemoDeps, circleId: string) =>
+  (toppingUp ??= topUpMarkets(d, circleId)
+    .catch((e) => (d.log ?? console.error)("demo: couldn't top up the markets", e))
+    .finally(() => (toppingUp = undefined)));
 
 /**
  * Make sure the demo circle exists with friends and three live markets. The server calls this at
  * startup and every half hour, so a judge's tap only adds them to a circle that's ready.
  */
-export function prepareDemo(d: DemoDeps): Promise<string> {
-  seeding ??= ensureDemoCircle(d).finally(() => (seeding = undefined));
-  return seeding;
+export async function prepareDemo(d: DemoDeps): Promise<string> {
+  const circleId = await circleReady(d);
+  await topUp(d, circleId);
+  return circleId;
 }
 
-/** Join the demo circle, creating it first if needed. Returns its id. */
+/** Join the demo circle, creating it first if needed; its markets fill up behind. Returns its id. */
 export async function joinDemo(d: DemoDeps, user: { id: string }): Promise<{ circleId: string }> {
-  const circleId = await prepareDemo(d);
+  const circleId = await circleReady(d);
+  void topUp(d, circleId);
   await d.db.insert(circleMembers).values({ circleId, userId: user.id }).onConflictDoNothing();
   return { circleId };
 }
@@ -72,8 +83,8 @@ async function ensureFriends(d: DemoDeps) {
       const kp = friendKey(d.seed, f.handle);
       const publicKey = Buffer.from(kp.rawPublicKey()).toString("hex");
       const accountAddress = await d.accounts.createWallet({ kind: "demo", publicKey });
-      [u] = await d.db.insert(users).values({ handle: f.handle, displayName: f.handle, accountAddress, signerKind: "demo", isDemo: true, signerPublicKey: publicKey }).returning();
       await d.accounts.mintTestUsd(accountAddress, FRIEND_FLOAT);
+      [u] = await d.db.insert(users).values({ handle: f.handle, displayName: f.handle, accountAddress, signerKind: "demo", isDemo: true, signerPublicKey: publicKey }).returning();
     }
     out.push(u);
   }
@@ -92,7 +103,6 @@ async function ensureDemoCircle(d: DemoDeps): Promise<string> {
     }
     await postAgentMessage(d.db, d.hub, c.id, "Tag me with a claim and I'll turn it into a market. Bets are in free test dollars on Stellar testnet.", d.now());
   }
-  await topUpMarkets(d, c.id);
   return c.id;
 }
 

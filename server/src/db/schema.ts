@@ -117,6 +117,8 @@ export const messages = pgTable("messages", {
   kind: messageKind("kind").notNull(),
   body: text("body").notNull(),
   marketId: uuid("market_id").references(() => markets.id),
+  /** Set in the shared demo circle, where strangers meet: only this person sees it. */
+  audienceId: uuid("audience_id").references(() => users.id, { onDelete: "cascade" }),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 

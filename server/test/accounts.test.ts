@@ -110,7 +110,7 @@ describe("config", () => {
     expect(() => loadConfig({ NODE_ENV: "production" })).toThrow(/DATABASE_URL/);
     expect(() => loadConfig({ NODE_ENV: "production", DATABASE_URL: "postgres://x" })).toThrow(/BANTER_KEYS/);
     expect(() =>
-      loadConfig({ NODE_ENV: "production", DATABASE_URL: "postgres://x", BANTER_KEYS: "{}" }),
+      loadConfig({ NODE_ENV: "production", DATABASE_URL: "postgres://x", BANTER_KEYS: "{}", WEB_ORIGIN: "https://banter.example.com" }),
     ).not.toThrow();
   });
 

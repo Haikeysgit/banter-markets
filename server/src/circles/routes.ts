@@ -5,11 +5,12 @@ import { requireUser } from "../accounts/routes.js";
 import { HttpError } from "../accounts/service.js";
 import type { Db } from "../db/client.js";
 import type { AgentHook } from "../app.js";
+import type { Limits } from "../limits.js";
 import type { Hub } from "../stream/hub.js";
 import { createCircle, joinCircle, setAgentListens, leaveCircle, listMembers, listMessages, myCircles, postMessage, removeMember } from "./service.js";
 
-export function circleRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now: () => Date; agent?: AgentHook }) {
-  const { db, hub, now } = deps;
+export function circleRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now: () => Date; limits: Limits; agent?: AgentHook }) {
+  const { db, hub, now, limits } = deps;
   const user = (req: Parameters<typeof requireUser>[1]) => requireUser(db, req, now());
 
   app.get("/api/circles", async (req) => ({ circles: await myCircles(db, (await user(req)).id, now()) }));
@@ -17,7 +18,9 @@ export function circleRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now
   app.post("/api/circles", async (req, reply) => {
     const body = z.object({ name: z.string(), agentListens: z.boolean().optional() }).safeParse(req.body);
     if (!body.success) throw new HttpError(400, "A circle needs a name.");
-    const c = await createCircle(db, (await user(req)).id, body.data.name, body.data.agentListens ?? true);
+    const u = await user(req);
+    limits.use(`circles:${u.id}`, 20, 3_600_000, "new circles");
+    const c = await createCircle(db, u.id, body.data.name, body.data.agentListens ?? true);
     reply.code(201);
     return { id: c.id, name: c.name, inviteCode: c.inviteCode };
   });
@@ -38,14 +41,14 @@ export function circleRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now
   });
 
   app.delete<{ Params: { id: string; userId: string } }>("/api/circles/:id/members/:userId", async (req, reply) => {
-    await removeMember(db, (await user(req)).id, req.params.id, req.params.userId);
+    await removeMember(db, hub, (await user(req)).id, req.params.id, req.params.userId);
     reply.code(204);
   });
 
   app.get<{ Params: { id: string } }>("/api/circles/:id/members", async (req) => ({ members: await listMembers(db, (await user(req)).id, req.params.id) }));
 
   app.post<{ Params: { id: string } }>("/api/circles/:id/leave", async (req, reply) => {
-    await leaveCircle(db, (await user(req)).id, req.params.id);
+    await leaveCircle(db, hub, (await user(req)).id, req.params.id);
     return reply.code(204).send();
   });
 
@@ -57,7 +60,9 @@ export function circleRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now
   app.post<{ Params: { id: string } }>("/api/circles/:id/messages", async (req, reply) => {
     const body = z.object({ body: z.string() }).safeParse(req.body);
     if (!body.success) throw new HttpError(400, "Messages are 1 to 1,000 characters.");
-    const m = await postMessage(db, hub, (await user(req)).id, req.params.id, body.data.body, now());
+    const u = await user(req);
+    limits.use(`messages:${u.id}`, 30, 60_000, "messages");
+    const m = await postMessage(db, hub, u.id, req.params.id, body.data.body, now());
     // BanterAI answers in its own time: the sender's message is never held up by it.
     if (deps.agent) setImmediate(() => void deps.agent!.onMessage({ id: m.id, circleId: m.circleId, authorId: m.author!.id, kind: m.kind, body: m.body }));
     reply.code(201);

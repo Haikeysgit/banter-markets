@@ -4,7 +4,7 @@
 name: Image
 on:
   push:
-    paths: [Dockerfile, .dockerignore, .github/workflows/image.yml, pnpm-lock.yaml]
+    paths: [Dockerfile, .dockerignore, .github/workflows/image.yml, pnpm-lock.yaml, server/src/index.ts, server/src/config.ts]
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,6 +43,14 @@ jobs:
           sleep 45
           docker stats --no-stream app | tee -a "$GITHUB_STEP_SUMMARY"
           test "$(docker inspect -f '{{.State.Running}}' app)" = true
+      - name: It stops cleanly when the host asks
+        run: |
+          curl -sN --max-time 60 "localhost:8787/api/stream?channels=global" > /dev/null & # someone is watching
+          sleep 1
+          SECONDS=0
+          docker stop -t 40 app
+          test "$SECONDS" -lt 20
+          test "$(docker inspect -f '{{.State.ExitCode}}' app)" = 0
       - name: What it logged
         if: always()
         run: docker logs app 2>&1 | grep -v '"level":30' | cut -c1-300 | tail -60

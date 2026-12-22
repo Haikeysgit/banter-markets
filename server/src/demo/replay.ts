@@ -2,7 +2,7 @@
 // labeled historical replay. Betting stays open for about 45 seconds, then it settles from the recorded
 // ESPN and Fantasy Premier League responses (both must agree, as in live settlement) and pays out on
 // Stellar testnet, so a judge sees the whole loop in about two minutes.
-import { and, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, lte, ne, or } from "drizzle-orm";
 
 import { HttpError } from "../accounts/service.js";
 import { CIRCLE_LIQUIDITY } from "../agent/draft.js";
@@ -14,7 +14,7 @@ import { EspnProvider } from "../football/espn.js";
 import { FplProvider } from "../football/fpl.js";
 import { replayFetch } from "../football/replayProvider.js";
 import type { Fixture } from "../football/types.js";
-import { insertDraft } from "../markets/service.js";
+import { insertDraft, isReplay } from "../markets/service.js";
 import { canonicalJson, evidenceFor, sha256Hex, type Reading } from "../resolver/evidence.js";
 import { settle, type MarketSpec, type MatchSubject } from "../resolver/rules.js";
 import { payOne, recordResolution, type ResolverDeps } from "../resolver/worker.js";
@@ -23,6 +23,10 @@ import { joinDemo, type DemoDeps } from "./seed.js";
 export const REPLAY_WINDOW_MS = 45_000;
 /** Opening the market on Stellar takes a few seconds: don't take them out of the betting time. */
 const OPENING_MS = 8_000;
+/** One still not open after this never will be: the server stopped on it. Later judges move on. */
+const STUCK_OPENING_MS = 2 * 60_000;
+/** The same for one that closed and never paid out. The settling job keeps trying it. */
+const STUCK_SETTLING_MS = 5 * 60_000;
 const RECORDED = [new Date("2026-12-05T00:00:00Z"), new Date("2026-12-14T23:59:59Z")] as const;
 
 const providers = (dir: string) => {
@@ -44,13 +48,35 @@ async function recordedMatches(dir: string): Promise<Pair[]> {
     });
 }
 
-const replays = (circleId: string) => and(eq(markets.circleId, circleId), sql`(${markets.subject}->>'replay')::boolean = true`);
+const replays = (circleId: string) => and(eq(markets.circleId, circleId), isReplay);
+const starting = new Set<string>();
+const BUSY = "A replay is already running. Bet on it before it closes.";
 
 export async function startReplay(d: DemoDeps, user: { id: string }): Promise<{ marketId: string }> {
   const { circleId } = await joinDemo(d, user);
+  if (starting.has(circleId)) throw new HttpError(409, BUSY);
+  starting.add(circleId);
+  try {
+    return await openReplay(d, user, circleId);
+  } finally {
+    starting.delete(circleId);
+  }
+}
+
+async function openReplay(d: DemoDeps, user: { id: string }, circleId: string): Promise<{ marketId: string }> {
   const now = d.now();
-  const [running] = await d.db.select({ id: markets.id }).from(markets).where(and(replays(circleId), isNull(markets.paidOutAt)));
-  if (running) throw new HttpError(409, "A replay is already running. Bet on it before it closes.");
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  const [running] = await d.db
+    .select({ id: markets.id })
+    .from(markets)
+    .where(
+      and(
+        replays(circleId),
+        isNull(markets.paidOutAt),
+        or(and(eq(markets.status, "draft"), gt(markets.createdAt, ago(STUCK_OPENING_MS))), and(ne(markets.status, "draft"), gt(markets.closeAt, ago(STUCK_SETTLING_MS)))),
+      ),
+    );
+  if (running) throw new HttpError(409, BUSY);
   const all = await recordedMatches(d.replayDir);
   if (!all.length) throw new HttpError(503, "No recorded matches are available for a replay.");
   const done = (await d.db.select({ id: markets.id }).from(markets).where(replays(circleId))).length;
@@ -86,13 +112,25 @@ export async function startReplay(d: DemoDeps, user: { id: string }): Promise<{ 
   return { marketId: m.id };
 }
 
+let settling = false;
+
 /** Settle and pay every replay whose betting window has closed. Returns how many settled. */
 export async function settleDueReplays(d: DemoDeps): Promise<number> {
+  if (settling) return 0; // the last pass is still waiting on the chain
+  settling = true;
+  try {
+    return await settleReplays(d);
+  } finally {
+    settling = false;
+  }
+}
+
+async function settleReplays(d: DemoDeps): Promise<number> {
   const now = d.now();
   const due = await d.db
     .select()
     .from(markets)
-    .where(and(sql`(${markets.subject}->>'replay')::boolean = true`, isNull(markets.evidence), eq(markets.status, "open"), lte(markets.closeAt, now)));
+    .where(and(isReplay, isNull(markets.evidence), eq(markets.status, "open"), lte(markets.closeAt, now)));
   const p = providers(d.replayDir);
   const rd: ResolverDeps = { db: d.db, chain: d.resolver, providers: p, houseAddress: d.houseAddress, now: d.now, log: d.log };
   let settled = 0;
@@ -125,9 +163,14 @@ async function announceReplays(d: DemoDeps, p: ReturnType<typeof providers>) {
   const paid = await d.db
     .select()
     .from(markets)
-    .where(and(sql`(${markets.subject}->>'replay')::boolean = true`, isNotNull(markets.evidence), isNotNull(markets.paidOutAt), isNull(markets.announcedAt)));
+    .where(and(isReplay, isNotNull(markets.evidence), isNotNull(markets.paidOutAt), isNull(markets.announcedAt)));
   for (const m of paid) {
-    const outcome = (m.evidence as { outcome: "yes" | "no" }).outcome;
+    const { outcome } = m.evidence as { outcome: "yes" | "no" | "void" };
+    if (outcome === "void") {
+      await postAgentMessage(d.db, d.hub, m.circleId!, persona.announce(m.question, "void", []), d.now());
+      await d.db.update(markets).set({ announcedAt: d.now() }).where(eq(markets.id, m.id));
+      continue;
+    }
     const f = await p.espn.getFixture((m.subject as MatchSubject).fixture.providerIds.espn!);
     const score = f?.score90 ? `${f.home.name} ${f.score90.home}-${f.score90.away} ${f.away.name}` : outcome.toUpperCase();
     await postAgentMessage(d.db, d.hub, m.circleId!, persona.replayResult(score, outcome, await winnersOf(d.db, m.id, outcome)), d.now());

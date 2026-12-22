@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 
 import { users } from "../db/schema.js";
 import { leftToday } from "../markets/service.js";
+import type { Hub } from "../stream/hub.js";
 import { HttpError, assertCanRegister, faucetNextAt, endSession, grantFaucet, lowerLimits, newSession, registerUser, userForToken, type Chain } from "./service.js";
 import { ChallengeStore, SignerSchema, verifyDemo, verifyPasskey } from "./signers.js";
 
@@ -25,7 +26,9 @@ export async function requireUser(db: Db, req: FastifyRequest, now: Date) {
 
 export function accountRoutes(
   app: FastifyInstance,
-  deps: { db: Db;
+  deps: {
+    db: Db;
+    hub: Hub;
     wallets: Provisioner; chain: Chain; now: () => Date; secureCookies: boolean; site: { origin: string; rpId: string }; challenges: ChallengeStore },
 ) {
   const { db, chain, now } = deps;
@@ -90,7 +93,9 @@ export function accountRoutes(
 
   /** Log out: this device's session ends. The wallet and its money stay on-chain. */
   app.post("/api/accounts/logout", async (req, reply: FastifyReply) => {
+    const u = await sessionUser(db, req, now());
     await endSession(db, req.cookies[SESSION_COOKIE]);
+    if (u) deps.hub.disconnect(u.id);
     reply.clearCookie(SESSION_COOKIE, { path: "/" });
     return reply.code(204).send();
   });

@@ -19,7 +19,7 @@ export function streamRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now
       throw new HttpError(400, "Unknown stream channel.");
     }
     const circleIds = channels.flatMap((c) => CIRCLE.exec(c)?.[1] ?? []);
-    const user = circleIds.length ? await sessionUser(db, req, now()) : undefined;
+    const user = await sessionUser(db, req, now());
     if (circleIds.length && !user) throw new HttpError(401, "Sign in first.");
     for (const id of circleIds) {
       if (!(await isMember(db, user!.id, id))) throw new HttpError(403, "You're not in this circle.");
@@ -39,13 +39,17 @@ export function streamRoutes(app: FastifyInstance, deps: { db: Db; hub: Hub; now
     // Subscribe first so nothing published while we build snapshots is lost.
     const queued: StreamEvent[] = [];
     let live = false;
-    const sub = hub.subscribe(channels, lastEventId, (e) => (live ? write(e) : queued.push(e)));
-    for (const ch of sub.needsSnapshot) {
-      const m = CIRCLE.exec(ch);
-      const data = m
-        ? { channel: ch, messages: (await listMessages(db, user!.id, m[1], undefined, 50)).reverse() }
-        : { channel: ch };
-      write({ id: hub.latestId, channel: ch, type: "snapshot", data });
+    const sub = hub.subscribe(channels, lastEventId, (e) => (live ? write(e) : queued.push(e)), { userId: user?.id, end: () => res.end() });
+    try {
+      for (const ch of sub.needsSnapshot) {
+        const m = CIRCLE.exec(ch);
+        const data = m ? { channel: ch, messages: (await listMessages(db, user!.id, m[1], undefined, 50)).reverse() } : { channel: ch };
+        write({ id: hub.latestId, channel: ch, type: "snapshot", data });
+      }
+    } catch {
+      // Removed from the circle this very moment, or the database blinked: the app connects again.
+      sub.unsubscribe();
+      return void res.end();
     }
     sub.replay.forEach(write);
     queued.forEach(write);

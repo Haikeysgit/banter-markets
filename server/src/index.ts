@@ -14,7 +14,7 @@ import * as onchain from "./chain/markets.js";
 import { LanePool } from "./chain/lanes.js";
 import { friendbot, laneFor, simulateRead } from "./chain/network.js";
 import type { MarketsChain } from "./markets/service.js";
-import { reconcile } from "./markets/submissions.js";
+import { betLedger, reconcile, withdrawalLedger } from "./markets/submissions.js";
 import { ACCOUNT_WASM_HASH, deployWallet, walletAddress, walletSigner } from "./chain/smartAccount.js";
 import { SponsorGuard } from "./chain/sponsor.js";
 import { scValToNative } from "@stellar/stellar-sdk";
@@ -44,7 +44,7 @@ import { buildPlayerDirectory, type PlayerCandidate } from "./football/entityInd
 const ENV_FILE = fileURLToPath(new URL("../.env", import.meta.url));
 if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 const config = loadConfig();
-const { db } = await createDb({ url: config.databaseUrl, dir: join(config.dataDir, "pglite") });
+const { db, close: closeDb } = await createDb({ url: config.databaseUrl, dir: join(config.dataDir, "pglite") });
 const keys = config.keysJson
   ? (Object.fromEntries(Object.entries(JSON.parse(config.keysJson) as Record<Role, string>).map(([r, s]) => [r, Keypair.fromSecret(s)])) as Record<Role, Keypair>)
   : loadOrCreateKeys(join(config.dataDir, "keys.json"));
@@ -76,7 +76,7 @@ const indexer = new Indexer({
   rpc,
   contractId: deployment.markets,
   // First boot reads from a day back; afterwards the stored cursor takes over.
-  startLedger: Number(process.env.INDEXER_START_LEDGER) || (await rpc.getLatestLedger()).sequence - 17_280,
+  startLedger: Number(process.env.INDEXER_START_LEDGER) || (async () => (await rpc.getLatestLedger()).sequence - 17_280),
   log: (m, e) => console.error(m, e),
 });
 /** Send a bet, and have its market card updated the moment it lands. */
@@ -111,7 +111,12 @@ const rebuildDirectory = (): Promise<PlayerCandidate[]> =>
 void rebuildDirectory();
 void fpl.squads().then(rememberPhotos).catch(() => {});
 setInterval(() => void rebuildDirectory(), 6 * 3_600_000);
-const players = async () => directory ?? (await building!);
+const players = async () => {
+  const all = directory ?? (await building!);
+  // "I don't know that player" would be untrue: we couldn't load any.
+  if (!all.length) throw new Error("the player list hasn't loaded yet");
+  return all;
+};
 
 // Keep the next week's fixtures warm so drafting a market doesn't wait on dozens of requests.
 // Opening odds the way a bookmaker sets them: match lines, a goals model, player scoring rates,
@@ -253,7 +258,7 @@ const topUpHouse = async () => {
 };
 const keepHouseFunded = () => void topUpHouse().catch((e) => console.error("house top-up failed", e));
 keepHouseFunded();
-setInterval(keepHouseFunded, 10 * 60_000);
+setInterval(keepHouseFunded, 60_000);
 
 // BanterAI's nudges and result announcements.
 setInterval(() => void banterAI.tick().catch((e) => console.error("BanterAI pass failed", e)), 10_000);
@@ -285,3 +290,23 @@ setInterval(async () => {
     watching = false;
   }
 }, WATCH_EVERY_MS);
+
+// One stray failure in the background shouldn't take everyone offline.
+process.on("unhandledRejection", (e) => console.error("unhandled failure", e));
+
+// Asked to stop (a new version going out): take no more requests, let bets on their way to Stellar
+// finish, then go. Anything still open after that is settled from the chain at the next start.
+let stopping = false;
+const stop = async () => {
+  if (stopping) return;
+  stopping = true;
+  setTimeout(() => process.exit(0), 25_000).unref();
+  indexer.stop();
+  resolver.stop();
+  hub.disconnect();
+  await Promise.allSettled([app.close(), betLedger.idle(), withdrawalLedger.idle()]);
+  await closeDb().catch(() => {});
+  process.exit(0);
+};
+process.on("SIGTERM", () => void stop());
+process.on("SIGINT", () => void stop());

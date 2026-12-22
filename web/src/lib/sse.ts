@@ -10,7 +10,7 @@ type SourceLike = {
   onerror: (() => void) | null;
 };
 
-const TYPES = ["message", "market", "bet", "odds", "resolved", "fx", "snapshot"];
+const TYPES = ["message", "market", "bet", "odds", "resolved", "paid", "fx", "snapshot", "left"];
 const RETRY_MS = 2000;
 
 export class LiveStream {
@@ -51,6 +51,7 @@ export class LiveStream {
       src.addEventListener(t, (e) => {
         const ev = JSON.parse(e.data) as LiveEvent;
         this.lastId = ev.id;
+        if (ev.type === "left") this.channels = this.channels.filter((c) => c !== ev.channel); // asking for it again would be refused
         this.o.onEvent(ev);
       });
     }

@@ -11,7 +11,8 @@ import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, sql } from "drizzle-o
 import { postAgentMessage } from "../circles/service.js";
 import type { Db } from "../db/client.js";
 import { bets, circles, markets, messages, users } from "../db/schema.js";
-import { usd, type MarketsChain } from "../markets/service.js";
+import { isReplay, usd, type MarketsChain } from "../markets/service.js";
+import { Limits } from "../limits.js";
 import type { Hub } from "../stream/hub.js";
 import { converse, hasOpenConversation, type AgentReply } from "./converse.js";
 import type { DraftDeps } from "./draft.js";
@@ -21,6 +22,9 @@ import * as persona from "./persona.js";
 /** Messages between unprompted offers, so BanterAI joins in without taking over (owner, 2026-12-22). */
 export const OFFER_EVERY = 5;
 const NUDGE_MS = 10 * 60_000;
+/** Messages from one person that BanterAI thinks about in ten minutes; the AI behind it is a shared free tier. */
+const ASKS = 30;
+const ASKS_MS = 10 * 60_000;
 const USD = 10_000_000n;
 
 const MENTION = /@banterai\b[,:]?/gi;
@@ -42,10 +46,13 @@ export type BanterAIDeps = {
   log?: (msg: string, err?: unknown) => void;
 };
 
+/** Where BanterAI is speaking, and to whom (which matters only in the demo circle). */
+type Listener = { circleId: string; authorId: string | null };
+
 export type IncomingMessage = { id: string; circleId: string; authorId: string | null; kind: string; body: string };
 
 /** Demo replays tell their own story, step by step (demo/replay.ts). */
-const notReplay = sql`coalesce((${markets.subject}->>'replay')::boolean, false) = false`;
+const notReplay = sql`not ${isReplay}`;
 
 /** Who was on the winning side and what each is paid: their shares, locked when they bet. */
 export async function winnersOf(db: Db, marketId: string, outcome: "yes" | "no"): Promise<{ handle: string; amount: string }[]> {
@@ -57,6 +64,9 @@ export async function winnersOf(db: Db, marketId: string, outcome: "yes" | "no")
     .groupBy(users.handle);
   return rows.sort((a, b) => Number(BigInt(b.shares) - BigInt(a.shares))).map((r) => ({ handle: r.handle, amount: usd(BigInt(r.shares)) }));
 }
+
+/** News about a market is for whoever made it (in the demo circle, only them). */
+const about = (m: { circleId: string | null; creatorId: string | null }): Listener => ({ circleId: m.circleId!, authorId: m.creatorId });
 
 const toStroops = (dollars: string) => {
   const [whole, cents = ""] = dollars.split(".");
@@ -70,16 +80,15 @@ export class BanterAI {
     this.tz = d.userTz ?? "Africa/Lagos";
   }
 
-  private say(circleId: string, body: string, marketId: string | null = null) {
-    return postAgentMessage(this.d.db, this.d.hub, circleId, body, this.d.now(), marketId);
+  private say(to: Listener, body: string, marketId: string | null = null) {
+    return postAgentMessage(this.d.db, this.d.hub, to.circleId, body, this.d.now(), marketId, to.authorId);
   }
 
-  private async reply(circleId: string, r: AgentReply) {
+  private async reply(to: Listener, r: AgentReply) {
     if (r.type === "draft") {
-      if (r.note) await this.say(circleId, r.note);
-      await this.say(circleId, r.question, r.marketId);
-    }
-    else await this.say(circleId, r.text);
+      if (r.note) await this.say(to, r.note);
+      await this.say(to, r.question, r.marketId);
+    } else await this.say(to, r.text);
   }
 
   /** Called after every member message. Never throws: chat must not break because of BanterAI. */
@@ -92,6 +101,7 @@ export class BanterAI {
     void turn.then(() => this.turns.get(m.circleId) === turn && this.turns.delete(m.circleId));
     return turn;
   }
+  private limits = new Limits();
   private turns = new Map<string, Promise<void>>();
 
   private async handle(m: IncomingMessage) {
@@ -101,30 +111,35 @@ export class BanterAI {
     const who = { circleId: m.circleId, userId: m.authorId, userTz: this.tz };
 
     if (tagged) {
+      if (!this.limits.allow(`ask:${m.authorId}`, ASKS, ASKS_MS)) {
+        if (this.limits.allow(`told:${m.authorId}`, 1, ASKS_MS)) await this.say(m, persona.SLOW_DOWN);
+        return;
+      }
       const win = text.match(WIN_Q);
-      if (win) return this.answerWin(m.circleId, win[1]);
-      if (POOL_Q.test(text)) return this.answerPool(m.circleId);
+      if (win) return this.answerWin(m, win[1]);
+      if (POOL_Q.test(text)) return this.answerPool(m);
       let r: AgentReply | null;
       try {
         r = await converse(this.d, who, text);
       } catch (e) {
         (this.d.log ?? console.error)("BanterAI couldn't answer a tagged message", e);
-        return this.say(m.circleId, persona.DATA_DOWN);
+        return this.say(m, persona.DATA_DOWN);
       }
-      return this.reply(m.circleId, r ?? { type: "clarify", text: persona.HELP });
+      return this.reply(m, r ?? { type: "clarify", text: persona.HELP });
     }
 
     const now = this.d.now();
     const open = await hasOpenConversation(this.d.db, m.circleId, now);
     const offer = await this.mayOffer(m, text);
     if (!open && !offer) return;
+    if (!this.limits.allow(`ask:${m.authorId}`, ASKS, ASKS_MS)) return;
     const r = await converse(this.d, who, text, {
       quiet: true,
       allowNew: offer,
       useLlm: offer || CLAIMISH.test(text) || EDITISH.test(text),
     });
     if (!r) return;
-    await this.reply(m.circleId, r);
+    await this.reply(m, r);
     if (offer && r.type === "draft") {
       const [cur] = await this.d.db.select({ seq: messages.seq }).from(messages).where(eq(messages.id, m.id));
       await this.d.db.update(circles).set({ agentLastOfferSeq: cur.seq }).where(eq(circles.id, m.circleId));
@@ -156,20 +171,20 @@ export class BanterAI {
     return m;
   }
 
-  private async answerWin(circleId: string, dollars: string) {
-    const m = await this.openMarket(circleId);
-    if (!m) return this.say(circleId, persona.NO_OPEN_MARKET);
+  private async answerWin(to: Listener, dollars: string) {
+    const m = await this.openMarket(to.circleId);
+    if (!m) return this.say(to, persona.NO_OPEN_MARKET);
     const stake = toStroops(dollars);
     const [yes, no] = await Promise.all([this.d.chain.quote(m.onchainId, "yes", stake), this.d.chain.quote(m.onchainId, "no", stake)]);
-    return this.say(circleId, persona.whatDoIWin(m.question, usd(stake), usd(yes), usd(no)));
+    return this.say(to, persona.whatDoIWin(m.question, usd(stake), usd(yes), usd(no)));
   }
 
-  private async answerPool(circleId: string) {
-    const m = await this.openMarket(circleId);
-    if (!m) return this.say(circleId, persona.NO_OPEN_MARKET);
+  private async answerPool(to: Listener) {
+    const m = await this.openMarket(to.circleId);
+    if (!m) return this.say(to, persona.NO_OPEN_MARKET);
     const [{ total }] = await this.d.db.select({ total: sql<string>`coalesce(sum(${bets.amount}), 0)` }).from(bets).where(eq(bets.marketId, m.id));
     const price = await this.d.chain.priceBps(m.onchainId);
-    return this.say(circleId, persona.pool(m.question, usd(BigInt(total)), Math.round(price.yes / 100)));
+    return this.say(to, persona.pool(m.question, usd(BigInt(total)), Math.round(price.yes / 100)));
   }
 
   /** Scheduled pass: nudges and announcements. */
@@ -182,7 +197,7 @@ export class BanterAI {
     for (const m of soon) {
       const sides = new Set((await this.d.db.select({ side: bets.side }).from(bets).where(eq(bets.marketId, m.id))).map((b) => b.side));
       const empty = sides.size === 1 ? (sides.has("yes") ? "NO" : "YES") : undefined;
-      await this.say(m.circleId!, persona.nudge(m.question, m.closeAt.getTime() - now.getTime(), empty));
+      await this.say(about(m), persona.nudge(m.question, m.closeAt.getTime() - now.getTime(), empty));
       await this.d.db.update(markets).set({ nudgedAt: now }).where(eq(markets.id, m.id));
     }
 
@@ -193,7 +208,7 @@ export class BanterAI {
     for (const m of settled) {
       const outcome = m.status === "void" ? "void" : m.status === "resolved_yes" ? "yes" : "no";
       const winners = outcome === "void" ? [] : await winnersOf(this.d.db, m.id, outcome);
-      await this.say(m.circleId!, persona.announce(m.question, outcome, winners));
+      await this.say(about(m), persona.announce(m.question, outcome, winners));
       await this.d.db.update(markets).set({ announcedAt: now }).where(eq(markets.id, m.id));
     }
   }

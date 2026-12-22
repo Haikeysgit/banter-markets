@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 
 import { requireUser } from "../accounts/routes.js";
 import type { Db } from "../db/client.js";
+import type { Limits } from "../limits.js";
 import type { Hub } from "../stream/hub.js";
 import { prepareWithdraw, submitWithdraw, withdrawResult } from "../wallet/service.js";
 import type { Provisioner } from "../accounts/provision.js";
@@ -10,8 +11,8 @@ import { isMember } from "../circles/service.js";
 import { leaderboard, myRecord } from "./leaderboard.js";
 import { betResult, circleMarkets, dismissDraft, ledger, marketDetail, matchdayMarkets, myBets, openMarket, prepareBet, quoteMarket, submitBet, type MarketsChain } from "./service.js";
 
-export function marketRoutes(app: FastifyInstance, deps: { db: Db; chain: MarketsChain; wallets: Provisioner; hub: Hub; now: () => Date }) {
-  const { db, chain, hub, now } = deps;
+export function marketRoutes(app: FastifyInstance, deps: { db: Db; chain: MarketsChain; wallets: Provisioner; hub: Hub; now: () => Date; limits: Limits }) {
+  const { db, chain, hub, now, limits } = deps;
   // Anything that touches the user's money waits until a brand-new wallet is ready.
   const holder = async (req: Parameters<typeof requireUser>[1]) => {
     const u = await user(req);
@@ -20,7 +21,11 @@ export function marketRoutes(app: FastifyInstance, deps: { db: Db; chain: Market
   };
   const user = (req: Parameters<typeof requireUser>[1]) => requireUser(db, req, now());
 
-  app.post<{ Params: { id: string } }>("/api/markets/:id/create", async (req) => openMarket(db, chain, hub, await user(req), req.params.id, now()));
+  app.post<{ Params: { id: string } }>("/api/markets/:id/create", async (req) => {
+    const u = await user(req);
+    limits.use(`markets:${u.id}`, 40, 3_600_000, "new markets"); // the house puts money in each one
+    return openMarket(db, chain, hub, u, req.params.id, now());
+  });
 
   app.get<{ Params: { id: string } }>("/api/circles/:id/markets", async (req) => ({ markets: await circleMarkets(db, await user(req), req.params.id) }));
 

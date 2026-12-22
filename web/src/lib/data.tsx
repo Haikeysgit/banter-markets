@@ -75,6 +75,44 @@ export const useMessages = (id: string) =>
 
 // ---------- live stream ----------
 
+/** Put one live event into what's on screen. */
+export function applyEvent(qc: QueryClient, e: LiveEvent) {
+  const circleId = e.channel.startsWith("circle:") ? e.channel.slice(7) : undefined;
+  // Requests already on their way are left to finish: they'll bring the news.
+  const refresh = (...all: (readonly unknown[])[]) => all.forEach((queryKey) => void qc.invalidateQueries({ queryKey }, { cancelRefetch: false }));
+  const odds = [...(circleId ? [keys.markets(circleId)] : []), ["market"], keys.matchday, keys.myBets, keys.circles];
+  const money = [keys.balance, keys.ledger, keys.me];
+
+  switch (e.type) {
+    case "snapshot":
+      // We were away and can't be told what we missed: messages come with it, the rest is asked again.
+      if (circleId) qc.setQueryData(keys.messages(circleId), (e.data as { messages: Message[] }).messages);
+      return refresh(...odds, ...money);
+    case "message": {
+      if (!circleId) return;
+      const m = e.data as Message;
+      qc.setQueryData<Message[]>(keys.messages(circleId), (old) => (old && !old.some((x) => x.id === m.id) ? [...old, m] : old));
+      return refresh(keys.circles, ...(m.marketId ? [keys.markets(circleId)] : []));
+    }
+    case "left":
+      return circleId ? refresh(keys.circles, keys.messages(circleId), keys.markets(circleId), keys.members(circleId)) : undefined;
+    case "fx":
+      return void qc.setQueryData(keys.fx, e.data);
+    case "bet": {
+      // Everyone's odds move; only the bettor's money does.
+      const mine = qc.getQueryData<Me | null>(keys.me)?.user.handle === (e.data as { handle?: string }).handle;
+      return refresh(...odds, ...(mine ? money : []));
+    }
+    case "odds":
+    case "market":
+      return refresh(...odds);
+    case "resolved":
+      return refresh(...odds, ["board"], keys.record, ...money);
+    case "paid":
+      return refresh(...money, keys.myBets, keys.record);
+  }
+}
+
 const LiveContext = createContext<(channels: string[]) => void>(() => {});
 
 /** Which channels the current screen needs ("global" is always on). */
@@ -89,40 +127,7 @@ export function LiveProvider({ children, enabled }: { children: ReactNode; enabl
   const live = useRef<LiveStream | undefined>(undefined);
   const extra = useRef<string[]>([]);
 
-  const onEvent = (e: LiveEvent) => {
-    const circleId = e.channel.startsWith("circle:") ? e.channel.slice(7) : undefined;
-    if (e.type === "snapshot" && circleId) {
-      qc.setQueryData(keys.messages(circleId), (e.data as { messages: Message[] }).messages);
-      return;
-    }
-    if (e.type === "message" && circleId) {
-      const m = e.data as Message;
-      qc.setQueryData<Message[]>(keys.messages(circleId), (old) => (old && !old.some((x) => x.id === m.id) ? [...old, m] : old));
-      qc.invalidateQueries({ queryKey: keys.circles });
-      if (m.marketId) qc.invalidateQueries({ queryKey: keys.markets(circleId) });
-      return;
-    }
-    if (e.type === "fx") {
-      qc.setQueryData(keys.fx, e.data);
-      return;
-    }
-    if (["market", "bet", "odds", "resolved"].includes(e.type)) {
-      if (circleId) qc.invalidateQueries({ queryKey: keys.markets(circleId) });
-      qc.invalidateQueries({ queryKey: ["market"] });
-      qc.invalidateQueries({ queryKey: keys.matchday });
-      qc.invalidateQueries({ queryKey: keys.myBets });
-      if (e.type === "resolved") {
-        qc.invalidateQueries({ queryKey: ["board"] });
-        qc.invalidateQueries({ queryKey: keys.record });
-      }
-      qc.invalidateQueries({ queryKey: keys.circles });
-      if (e.type !== "odds") {
-        qc.invalidateQueries({ queryKey: keys.balance });
-        qc.invalidateQueries({ queryKey: keys.ledger });
-        qc.invalidateQueries({ queryKey: keys.me });
-      }
-    }
-  };
+  const onEvent = (e: LiveEvent) => applyEvent(qc, e);
 
   const setChannels = useMemo(
     () => (channels: string[]) => {

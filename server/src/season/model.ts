@@ -110,7 +110,8 @@ export function simulateLeague(spec: SeasonSpec, table: TableRow[], remaining: F
     .filter((g): g is { h: number; a: number } => g.h !== undefined && g.a !== undefined)
     .map((g) => ({ ...g, lh: mu * HOME * att[g.h] * def[g.a], la: (mu / HOME) * att[g.a] * def[g.h] }));
 
-  const runs = opts.runs ?? 10_000;
+  // Within a point of the true chance, and quick enough not to hold up everyone else's requests.
+  const runs = opts.runs ?? 4_000;
   const top = opts.top ?? TOP_PLACES;
   const r = rng(opts.seed ?? 20261221);
   const pts = new Array<number>(n);

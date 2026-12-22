@@ -15,7 +15,7 @@ export class FplProvider implements FootballProvider {
   constructor(private fetchJson: FetchJson) {}
 
   private bootstrap() {
-    return this.fetchJson(`${BASE}/bootstrap-static/`, { ttlMs: 6 * 60 * 60 * 1000 });
+    return this.fetchJson(`${BASE}/bootstrap-static/`, { ttlMs: 6 * 60 * 60 * 1000, staleOk: true });
   }
 
   private async teamOf(id: number) {
@@ -49,7 +49,7 @@ export class FplProvider implements FootballProvider {
     });
     const out: Fixture[] = [];
     for (const w of weeks) {
-      for (const f of (await this.fetchJson(`${BASE}/fixtures/?event=${w.id}`, { ttlMs: 60_000 })) ?? []) {
+      for (const f of (await this.fetchJson(`${BASE}/fixtures/?event=${w.id}`, { ttlMs: 60_000, staleOk: true })) ?? []) {
         if (!f.kickoff_time) continue;
         const k = Date.parse(f.kickoff_time);
         if (k >= fromUtc.getTime() && k <= toUtc.getTime()) out.push(await this.toFixture(f));

@@ -12,6 +12,9 @@ export const NO_OPEN_MARKET = "There's no open market in this circle yet. Tag me
 /** Tagged, but the football data can't be reached: say so rather than leave them hanging. */
 export const DATA_DOWN = "I can't reach the football data right now, so I can't open that market. Try me again in a few minutes.";
 
+/** One person has asked a lot in a few minutes; said once, then it stays quiet for them. */
+export const SLOW_DOWN = "That's a lot from you in one go. Give me about ten minutes, then tag me again.";
+
 /** The claim says something won't happen: the market asks if it will, so they'd back NO. */
 export const NO_SIDE = "Got you. The market asks if it will happen, so you're on the NO side.";
 
@@ -63,6 +66,7 @@ export function allCopySamples(): string[] {
     OPINION,
     NO_OPEN_MARKET,
     DATA_DOWN,
+    SLOW_DOWN,
     NO_SIDE,
     closest(),
     closest("whether the goal is a header"),

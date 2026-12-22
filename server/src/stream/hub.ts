@@ -3,11 +3,11 @@
 // the gap fell out of the buffer, the subscriber is told to fetch a snapshot instead (eng review R7).
 import { randomUUID } from "node:crypto";
 
-export type StreamType = "message" | "market" | "bet" | "odds" | "resolved" | "fx" | "snapshot";
+export type StreamType = "message" | "market" | "bet" | "odds" | "resolved" | "paid" | "fx" | "snapshot" | "left";
 export type StreamEvent = { id: string; channel: string; type: StreamType; data: unknown };
-type Stored = StreamEvent & { seq: number };
+type Stored = StreamEvent & { seq: number; to?: string };
 
-type Listener = { channels: Set<string>; send: (e: StreamEvent) => void };
+type Listener = { channels: Set<string>; send: (e: StreamEvent) => void; userId?: string; end?: () => void };
 
 export class Hub {
   private seq = 0;
@@ -26,15 +26,28 @@ export class Hub {
     return `${this.bootId}-${this.seq}`;
   }
 
-  publish(channel: string, ev: { type: StreamType; data: unknown }): StreamEvent {
-    const stored: Stored = { id: `${this.bootId}-${++this.seq}`, channel, type: ev.type, data: ev.data, seq: this.seq };
+  /** Tell everyone on a channel, or with `to`, only that user. */
+  publish(channel: string, ev: { type: StreamType; data: unknown; to?: string }): StreamEvent {
+    const stored: Stored = { id: `${this.bootId}-${++this.seq}`, channel, type: ev.type, data: ev.data, seq: this.seq, to: ev.to };
     const buf = this.buffers.get(channel) ?? [];
     buf.push(stored);
     if (buf.length > this.perChannel) this.evicted.set(channel, buf.shift()!.seq);
     this.buffers.set(channel, buf);
     const out = strip(stored);
-    for (const l of this.listeners) if (l.channels.has(channel)) l.send(out);
+    for (const l of this.listeners) if (l.channels.has(channel) && isFor(stored, l.userId)) l.send(out);
     return out;
+  }
+
+  /** This user is out of a channel: nothing more reaches them there, and their app is told. */
+  drop(userId: string, channel: string) {
+    for (const l of this.listeners) {
+      if (l.userId === userId && l.channels.delete(channel)) l.send({ id: this.latestId, channel, type: "left", data: null });
+    }
+  }
+
+  /** End a user's live connections, or everyone's. Apps still signed in reconnect by themselves. */
+  disconnect(userId?: string) {
+    for (const l of [...this.listeners]) if (userId === undefined || l.userId === userId) l.end?.();
   }
 
   /** How many connections are watching a channel right now (the demo friends bet only for an audience). */
@@ -48,8 +61,8 @@ export class Hub {
    * Start delivering live events on `channels`. Returns the events missed since `lastEventId`
    * (in publish order) and the channels that need a snapshot because the gap cannot be replayed.
    */
-  subscribe(channels: string[], lastEventId: string | undefined, send: (e: StreamEvent) => void) {
-    const listener: Listener = { channels: new Set(channels), send };
+  subscribe(channels: string[], lastEventId: string | undefined, send: (e: StreamEvent) => void, who: { userId?: string; end?: () => void } = {}) {
+    const listener: Listener = { channels: new Set(channels), send, ...who };
     const since = parseId(lastEventId, this.bootId);
     const needsSnapshot: string[] = [];
     const replay: Stored[] = [];
@@ -58,7 +71,7 @@ export class Hub {
         needsSnapshot.push(ch);
         continue;
       }
-      for (const e of this.buffers.get(ch) ?? []) if (e.seq > since) replay.push(e);
+      for (const e of this.buffers.get(ch) ?? []) if (e.seq > since && isFor(e, who.userId)) replay.push(e);
     }
     replay.sort((a, b) => a.seq - b.seq);
     this.listeners.add(listener);
@@ -66,7 +79,9 @@ export class Hub {
   }
 }
 
-function strip({ seq: _seq, ...e }: Stored): StreamEvent {
+const isFor = (e: Stored, userId?: string) => e.to === undefined || e.to === userId;
+
+function strip({ seq: _seq, to: _to, ...e }: Stored): StreamEvent {
   return e;
 }
 

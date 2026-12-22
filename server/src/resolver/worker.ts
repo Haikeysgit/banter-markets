@@ -8,11 +8,12 @@
 // - No settled answer by kickoff + 72 hours: void, and everyone gets their money back.
 // - Then pay every bettor and the house, 20 per transaction. The contract skips anyone already
 //   paid, so a retry after a crash never pays twice.
-import { and, eq, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 
 import { ContractCallError, ContractError } from "../chain/errors.js";
 import type { Db } from "../db/client.js";
 import { betSubmissions, bets, markets, payouts, users } from "../db/schema.js";
+import { isReplay } from "../markets/service.js";
 import { sourcesFor, type SourceId } from "../football/leagues.js";
 import type { FootballProvider } from "../football/types.js";
 import { canonicalJson, evidenceFor, sha256Hex, type Evidence, type Reading } from "./evidence.js";
@@ -163,7 +164,7 @@ export class Resolver {
       const due = await this.d.db
         .select()
         .from(markets)
-        .where(and(inArray(markets.status, ["open", "closed"]), isNull(markets.evidence), lte(markets.closeAt, now)));
+        .where(and(inArray(markets.status, ["open", "closed"]), isNull(markets.evidence), lte(markets.closeAt, now), sql`not ${isReplay}`));
       for (const m of due) await resolveOne(this.d, m, now);
 
       // Season-long markets are checked while still open too: a clinched title settles early.

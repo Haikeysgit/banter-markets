@@ -64,6 +64,9 @@ export function usd(stroops: bigint): string {
   return `${neg ? "-" : ""}$${whole}.${String(cents % 100n).padStart(2, "0")}`;
 }
 
+/** Demo replays of finished matches settle themselves (demo/replay.ts); the live jobs skip them. */
+export const isReplay = sql`coalesce((${markets.subject}->>'replay')::boolean, false)`;
+
 /** Hash of exactly what the market says; stored on-chain so anyone can check the terms. */
 function metaHash(d: MarketDraft): Buffer {
   const canonical = JSON.stringify([d.question, d.ruleText, d.kind, d.subject, d.closeAt.toISOString(), d.sourceMode]);

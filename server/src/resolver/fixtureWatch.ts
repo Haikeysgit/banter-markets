@@ -3,9 +3,10 @@
 //   real kickoff. The contract never moves close later; a later kickoff only moves when the
 //   resolver starts looking.
 // - Postponed or abandoned: close the market now and void it, so everyone is refunded.
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 
 import { markets } from "../db/schema.js";
+import { isReplay } from "../markets/service.js";
 import type { SourceId } from "../football/leagues.js";
 import { canonicalJson, evidenceFor, sha256Hex } from "./evidence.js";
 import { isSeasonSubject, type MarketSubject, type MatchSubject } from "./rules.js";
@@ -21,7 +22,7 @@ export async function watchFixtures(d: ResolverDeps) {
   const open = await d.db
     .select()
     .from(markets)
-    .where(and(eq(markets.status, "open"), isNull(markets.evidence), gt(markets.closeAt, now)));
+    .where(and(eq(markets.status, "open"), isNull(markets.evidence), gt(markets.closeAt, now), sql`not ${isReplay}`));
 
   for (const m of open) {
     if (isSeasonSubject(m.subject as MarketSubject)) continue; // season markets have no one kickoff

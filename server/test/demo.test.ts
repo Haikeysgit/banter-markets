@@ -1,10 +1,12 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, isNotNull } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createDb } from "../src/db/client.js";
 import { bets, circleMembers, circles, markets, messages, users } from "../src/db/schema.js";
 import { DemoBettors } from "../src/demo/bettors.js";
 import { settleDueReplays, startReplay } from "../src/demo/replay.js";
+import { watchFixtures } from "../src/resolver/fixtureWatch.js";
+import { Resolver, type ResolverDeps } from "../src/resolver/worker.js";
 import { DEMO_FRIENDS, joinDemo, prepareDemo, type DemoDeps } from "../src/demo/seed.js";
 import { FakeChain } from "../src/e2e/fakeChain.js";
 import { e2eFootball } from "../src/e2e/fixtures.js";
@@ -37,6 +39,7 @@ async function setup() {
     seed: "test-seed",
     now: () => clock.now,
   };
+  await prepareDemo(deps); // the server does this at startup
   const [judge] = await db.insert(users).values({ handle: "judge", accountAddress: "CJUDGE", signerKind: "demo" }).returning();
   return { db, hub, chain, clock, deps, judge };
 }
@@ -111,7 +114,10 @@ describe("judge demo kit", () => {
 
   it("friends_rarely_back_long_shots_and_no_bet_swings_the_price", async () => {
     const t = await setup();
+    await t.db.delete(messages).where(isNotNull(messages.marketId));
+    await t.db.delete(markets);
     t.deps.draft = { ...t.deps.draft, price: async () => 1000 }; // every demo market opens at 10%
+    await prepareDemo(t.deps);
     const { circleId } = await joinDemo(t.deps, t.judge);
     t.hub.subscribe([`circle:${circleId}`], undefined, () => {});
     await new DemoBettors(t.deps, () => 0.5).tick(); // a coin that says "above 10%"
@@ -148,6 +154,47 @@ describe("judge demo kit", () => {
     expect(story[1]).toMatch(/Betting is closed/);
     expect(story[2]).toMatch(/It finished .+ \d+-\d+ .+\. Settled (YES|NO)\. Paid out: @\w+_demo \$\d/);
     expect(said.join(" ")).not.toMatch(/kickoff on|10 minutes/);
+  });
+
+  it("the_live_resolver_leaves_replays_alone", async () => {
+    // A replay's match was played weeks ago, so to the live resolver it looks long overdue: it
+    // used to void the market the second betting closed.
+    const t = await setup();
+    const { marketId } = await startReplay(t.deps, t.judge);
+    const asked: string[] = [];
+    const provider = { getFixture: async (id: string) => (asked.push(id), null), getMatchStats: async () => null, getFixtures: async () => [] };
+    const rd: ResolverDeps = { db: t.db, chain: t.deps.resolver, providers: { espn: provider, fpl: provider } as never, houseAddress: t.deps.houseAddress, now: () => t.clock.now, log: () => {} };
+    const [m] = await t.db.select().from(markets).where(eq(markets.id, marketId));
+    await watchFixtures(rd);
+    expect(asked).not.toContain((m.subject as { fixture: { providerIds: { espn: string } } }).fixture.providerIds.espn);
+    t.clock.now = new Date(m.closeAt.getTime() + 1000);
+    await new Resolver(rd).tick();
+    expect((await t.db.select().from(markets).where(eq(markets.id, marketId)))[0].evidence).toBeNull();
+    expect(await settleDueReplays(t.deps)).toBe(1);
+  });
+
+  it("a_replay_that_got_stuck_does_not_block_the_next_judge", async () => {
+    const t = await setup();
+    const { marketId } = await startReplay(t.deps, t.judge);
+    // The server stopped while it was being opened.
+    await t.db.update(markets).set({ status: "draft", createdAt: new Date(Date.now() - 3 * 60_000) }).where(eq(markets.id, marketId));
+    expect((await startReplay(t.deps, t.judge)).marketId).not.toBe(marketId);
+  });
+
+  it("two_judges_tapping_together_get_one_replay", async () => {
+    const t = await setup();
+    const both = await Promise.allSettled([startReplay(t.deps, t.judge), startReplay(t.deps, t.judge)]);
+    expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+  });
+
+  it("a_voided_replay_says_so", async () => {
+    const t = await setup();
+    const { circleId } = await joinDemo(t.deps, t.judge);
+    const { marketId } = await startReplay(t.deps, t.judge);
+    await t.db.update(markets).set({ status: "void", evidence: { outcome: "void" }, paidOutAt: t.clock.now }).where(eq(markets.id, marketId));
+    await settleDueReplays(t.deps);
+    const said = (await t.db.select().from(messages).where(eq(messages.circleId, circleId)).orderBy(messages.seq)).at(-1)!.body;
+    expect(said).toMatch(/was voided. Everyone who bet gets their money back/);
   });
 
   it("replay_settles_from_the_recorded_match_and_pays_out", async () => {
